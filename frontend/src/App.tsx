@@ -4,6 +4,7 @@
  */
 
 import React, { useEffect, useMemo, useState } from 'react';
+import { ClimateScenarioControls } from './components/ClimateScenarioControls';
 import { DssDashboard } from './components/DssDashboard';
 import { FieldMap } from './components/FieldMap';
 import { MethodologyModal } from './components/MethodologyModal';
@@ -15,7 +16,12 @@ import {
   RegenerativeStrategy,
   WaterResilientStrategy,
 } from './domain/strategies';
-import { type ClimateYear, type FarmerPriorities, type FieldLot } from './domain/types';
+import {
+  type ClimateScenarioPerturbation,
+  type ClimateYear,
+  type FarmerPriorities,
+  type FieldLot,
+} from './domain/types';
 import {
   type ClimateDataSource,
   fetchNasaClimateHistory,
@@ -28,10 +34,11 @@ interface LoadedClimateState {
   coordinatesKey: string;
   history: ClimateYear[];
   source: ClimateDataSource;
+  estimatedRootZoneMoistureMm: number;
 }
 
 /**
- * @brief Componente raíz que conecta el adaptador NASA POWER, el mapa satelital y el motor DSS.
+ * @brief Componente raíz que conecta NASA POWER, el mapa satelital y el motor DSS.
  * @returns Interfaz completa de la herramienta.
  */
 export const App: React.FC = () => {
@@ -48,6 +55,10 @@ export const App: React.FC = () => {
     waterStability: 0.4,
     soilHealth: 0.35,
     economicMargin: 0.25,
+  });
+  const [climatePerturbation, setClimatePerturbation] = useState<ClimateScenarioPerturbation>({
+    precipitationDeltaPercent: 0,
+    temperatureDeltaCelsius: 0,
   });
 
   const [loadedClimate, setLoadedClimate] = useState<LoadedClimateState | null>(null);
@@ -68,6 +79,7 @@ export const App: React.FC = () => {
         coordinatesKey: requestCoordinatesKey,
         history: climateResponse.data,
         source: climateResponse.source,
+        estimatedRootZoneMoistureMm: climateResponse.estimatedRootZoneMoistureMm,
       });
     });
 
@@ -82,6 +94,8 @@ export const App: React.FC = () => {
       ? `NASA POWER En Vivo (${activeLatitude}, ${activeLongitude})`
       : 'Serie Histórica NASA Cacheada (Offline Safe)';
 
+  const nasaRootZoneMoistureMm = loadedClimate?.estimatedRootZoneMoistureMm ?? 90;
+
   const strategyInstances = useMemo(
     () => [new BaselineStrategy(), new WaterResilientStrategy(), new RegenerativeStrategy()],
     []
@@ -90,8 +104,14 @@ export const App: React.FC = () => {
   const strategyEvaluations = useMemo(() => {
     const climateHistory = loadedClimate?.history ?? [];
     if (climateHistory.length === 0) return [];
-    return evaluatePortfolioStrategies(fieldLots, climateHistory, strategyInstances, priorities);
-  }, [fieldLots, loadedClimate, strategyInstances, priorities]);
+    return evaluatePortfolioStrategies(
+      fieldLots,
+      climateHistory,
+      strategyInstances,
+      priorities,
+      climatePerturbation
+    );
+  }, [fieldLots, loadedClimate, strategyInstances, priorities, climatePerturbation]);
 
   const handleRegionChange = (newRegionId: string): void => {
     const chosenRegion = AGRICULTURAL_REGIONS.find(
@@ -117,6 +137,21 @@ export const App: React.FC = () => {
     );
   };
 
+  /**
+ * @brief Elimina un lote de la cartera multicampo manteniendo al menos una parcela activa.
+ * @param lotIdToRemove Identificador del lote a quitar.
+ */
+const handleDeleteLot = (lotIdToRemove: string): void => {
+  if (fieldLots.length <= 1) return;
+
+  const remainingLots = fieldLots.filter((lotItem) => lotItem.id !== lotIdToRemove);
+  setFieldLots(remainingLots);
+
+  if (selectedLotId === lotIdToRemove) {
+    setSelectedLotId(remainingLots[0].id);
+  }
+};
+
   const handleAddLotAtCoordinates = (clickedCoordinates: [number, number]): void => {
     const nextLotNumber = fieldLots.length + 1;
     const createdLot: FieldLot = {
@@ -124,9 +159,10 @@ export const App: React.FC = () => {
       name: `Lote ${nextLotNumber} - Satélite`,
       areaHa: 70,
       soilType: 'loam',
-      initialMoistureMm: 85,
+      initialMoistureMm: nasaRootZoneMoistureMm,
       currentRotation: ['soybean', 'corn', 'soybean'],
       coordinates: clickedCoordinates,
+      rotationDeg: 0,
     };
 
     setFieldLots((previousLots) => [...previousLots, createdLot]);
@@ -143,20 +179,14 @@ export const App: React.FC = () => {
     setActiveClimateCoordinates(clickedCoordinates);
   };
 
-  /**
- * @brief Elimina un lote de la cartera multicampo manteniendo al menos una parcela activa.
- * @param lotIdToRemove Identificador del lote a quitar.
- */
-const handleDeleteLot = (lotIdToRemove: string): void => {
-  if (fieldLots.length <= 1) return;
-
-  const remainingLots = fieldLots.filter((lotItem) => lotItem.id !== lotIdToRemove);
-  setFieldLots(remainingLots);
-
-  if (selectedLotId === lotIdToRemove) {
-    setSelectedLotId(remainingLots[0].id);
-  }
-};
+  const handleApplyNasaMoistureToLots = (): void => {
+    setFieldLots((previousLots) =>
+      previousLots.map((lotItem) => ({
+        ...lotItem,
+        initialMoistureMm: nasaRootZoneMoistureMm,
+      }))
+    );
+  };
 
   return (
     <div className="min-h-screen bg-slate-100 p-4 text-slate-900 md:p-6">
@@ -208,9 +238,15 @@ const handleDeleteLot = (lotIdToRemove: string): void => {
             viewportCenter={viewportCenter}
             onSelectLot={setSelectedLotId}
             onUpdateLot={handleUpdateLot}
-            onDeleteLot={handleDeleteLot}
             onAddLotAtCoordinates={handleAddLotAtCoordinates}
             onMoveActiveLotToCoordinates={handleMoveActiveLotToCoordinates}
+            onDeleteLot={handleDeleteLot}
+          />
+          <ClimateScenarioControls
+            perturbation={climatePerturbation}
+            nasaRootZoneMoistureMm={nasaRootZoneMoistureMm}
+            onPerturbationChange={setClimatePerturbation}
+            onApplyNasaMoistureToLots={handleApplyNasaMoistureToLots}
           />
           <PrioritySliders priorities={priorities} onPrioritiesChange={setPriorities} />
         </div>

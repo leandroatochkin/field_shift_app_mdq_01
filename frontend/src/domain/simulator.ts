@@ -1,11 +1,12 @@
 /**
  * @file simulator.ts
- * @brief Motor puro de simulación agro-hidrológica multicampo con cuantificación de incertidumbre.
+ * @brief Motor puro de simulación agro-hidrológica multicampo con perturbación climática e incertidumbre.
  */
 
 import { CROPS, SOIL_RETENTION_FACTOR } from './crops';
 import { type RotationStrategy } from './strategies';
 import {
+  type ClimateScenarioPerturbation,
   type ClimateYear,
   type FarmerPriorities,
   type FieldLot,
@@ -18,6 +19,12 @@ const SMAP_PIXEL_AREA_HECTARES = 8100;
 
 /** @brief Umbral mínimo de hectáreas del establecimiento antes de emitir alerta de resolución espacial. */
 const SPATIAL_CONFIDENCE_THRESHOLD_HECTARES = 150;
+
+/** @brief Escenario climático neutro por defecto (sin perturbación sobre la serie histórica). */
+const DEFAULT_CLIMATE_PERTURBATION: ClimateScenarioPerturbation = {
+  precipitationDeltaPercent: 0,
+  temperatureDeltaCelsius: 0,
+};
 
 /**
  * @brief Calcula los percentiles P10, P50 y P90 a partir de una muestra de simulaciones climáticas.
@@ -49,6 +56,75 @@ function computeUncertaintyPercentiles(sampleValues: number[]): UncertaintyBand 
 }
 
 /**
+ * @brief Aplica los deslizadores de escenario climático ("What-If") sobre un año histórico real.
+ * @param historicalRecord Registro climático base de NASA POWER.
+ * @param perturbation Variación porcentual de lluvia y incremento térmico en °C.
+ * @returns Registro climático perturbado listo para simular sensibilidad al cambio climático.
+ */
+function applyClimatePerturbation(
+  historicalRecord: ClimateYear,
+  perturbation: ClimateScenarioPerturbation
+): ClimateYear {
+  const precipitationMultiplier = 1 + perturbation.precipitationDeltaPercent / 100;
+  const perturbedPrecipMm = Math.max(
+    50,
+    Math.round(historicalRecord.growingSeasonPrecipMm * precipitationMultiplier)
+  );
+
+  // Cada +1°C desplaza la cola superior térmica sumando ~4.5 días adicionales > 34°C
+  const extraHeatStressDays = Math.round(perturbation.temperatureDeltaCelsius * 4.5);
+  const perturbedHeatDays = Math.max(0, historicalRecord.heatStressDays + extraHeatStressDays);
+
+  // El calentamiento reduce levemente la frecuencia de heladas tardías/tempranas
+  const reducedFrostDays = Math.round(perturbation.temperatureDeltaCelsius * 2);
+  const perturbedFrostDays = Math.max(0, historicalRecord.frostRiskDays - reducedFrostDays);
+
+  return {
+    ...historicalRecord,
+    growingSeasonPrecipMm: perturbedPrecipMm,
+    heatStressDays: perturbedHeatDays,
+    frostRiskDays: perturbedFrostDays,
+  };
+}
+
+/**
+ * @brief Calcula la proporción mensual (Ene–Dic) de superficie del establecimiento sin cobertura viva.
+ * @param fieldLots Lotes que integran el establecimiento.
+ * @param lotAssignments Secuencia de cultivos asignada a cada lote.
+ * @param totalAreaHa Superficie total del establecimiento en hectáreas.
+ * @returns Arreglo de 12 números (0 a 1) indicando exposición de suelo desnudo por mes.
+ */
+function computeMonthlyBareSoilProfile(
+  fieldLots: FieldLot[],
+  lotAssignments: Record<string, string[]>,
+  totalAreaHa: number
+): number[] {
+  const calendarMonths = [1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12];
+
+  return calendarMonths.map((monthNumber) => {
+    let bareAreaAccumulatorHa = 0;
+
+    fieldLots.forEach((currentLot) => {
+      const assignedSequence = lotAssignments[currentLot.id] ?? [];
+      if (assignedSequence.length === 0) {
+        bareAreaAccumulatorHa += currentLot.areaHa;
+        return;
+      }
+
+      const uncoveredYearsCount = assignedSequence.filter((cropId) => {
+        const cropSpec = CROPS[cropId];
+        return !cropSpec || !cropSpec.activeMonths.includes(monthNumber);
+      }).length;
+
+      const bareFractionInLot = uncoveredYearsCount / assignedSequence.length;
+      bareAreaAccumulatorHa += currentLot.areaHa * bareFractionInLot;
+    });
+
+    return Number((bareAreaAccumulatorHa / (totalAreaHa || 1)).toFixed(2));
+  });
+}
+
+/**
  * @brief Resultado biofísico y económico de simular un lote individual durante una campaña.
  */
 interface SingleLotYearOutcome {
@@ -58,14 +134,13 @@ interface SingleLotYearOutcome {
 }
 
 /**
- * @brief Simula el balance hídrico, nutricional y económico de un lote para un año climático específico.
+ * @brief Simula el balance hídrico, térmico, nutricional y económico de un lote en una campaña.
  * @param fieldLot Lote agrícola evaluado.
  * @param currentCropId Identificador del cultivo sembrado en la campaña actual.
  * @param previousCropId Identificador del cultivo antecesor inmediato (null si no existe).
- * @param climateRecord Registro meteorológico anual proveniente de NASA POWER.
+ * @param climateRecord Registro meteorológico anual (histórico o perturbado).
  * @param carryOverMoistureMm Humedad inicial disponible en el perfil del suelo (mm).
  * @returns Métricas resultantes del lote para esa campaña.
- * @remarks Incorpora penalización por monocultivo (Crookston et al., 1991) y estrés térmico >34°C (FAO-56).
  */
 function simulateSingleLotYear(
   fieldLot: FieldLot,
@@ -106,8 +181,17 @@ function simulateSingleLotYear(
       ? 1 - (1 - currentCrop.heatToleranceScore) * 0.35
       : 1.0;
 
+  const frostStressPenalty =
+    climateRecord.frostRiskDays > 5
+      ? 1 - currentCrop.frostSensitivityScore * 0.18
+      : 1.0;
+
   const combinedYieldMultiplier =
-    waterSatisfactionRatio * monoculturePenalty * biologicalNitrogenBonus * heatStressPenalty;
+    waterSatisfactionRatio *
+    monoculturePenalty *
+    biologicalNitrogenBonus *
+    heatStressPenalty *
+    frostStressPenalty;
 
   const netMarginPerHectareUsd =
     currentCrop.grossMarginUsdHa > 0
@@ -125,19 +209,21 @@ function simulateSingleLotYear(
 }
 
 /**
- * @brief Evalúa un conjunto de estrategias de rotación sobre toda la cartera de lotes del establecimiento.
+ * @brief Evalúa estrategias de rotación sobre toda la cartera de lotes bajo escenarios climáticos.
  * @param fieldLots Lista de lotes que conforman el establecimiento multicampo.
  * @param climateHistory Serie histórica de campañas climáticas de NASA POWER.
  * @param strategies Estrategias de rotación candidatas a comparar.
  * @param priorities Ponderación de objetivos definida por el agricultor.
+ * @param scenarioPerturbation Perturbación opcional de lluvia y temperatura ("What-If").
  * @param horizonYears Horizonte temporal de proyección en años (por defecto 4 campañas).
- * @returns Evaluaciones completas con trayectorias P10/P50/P90, puntaje ponderado y trade-offs.
+ * @returns Evaluaciones completas con trayectorias P10/P50/P90, cobertura mensual y vacíos de información.
  */
 export function evaluatePortfolioStrategies(
   fieldLots: FieldLot[],
   climateHistory: ClimateYear[],
   strategies: RotationStrategy[],
   priorities: FarmerPriorities,
+  scenarioPerturbation: ClimateScenarioPerturbation = DEFAULT_CLIMATE_PERTURBATION,
   horizonYears = 4
 ): StrategyEvaluation[] {
   const totalEstablishmentAreaHa = fieldLots.reduce(
@@ -145,9 +231,13 @@ export function evaluatePortfolioStrategies(
     0
   );
 
+  const perturbedClimateSeries = climateHistory.map((historicalYear) =>
+    applyClimatePerturbation(historicalYear, scenarioPerturbation)
+  );
+
   const spatialUncertaintyWarning =
     totalEstablishmentAreaHa < SPATIAL_CONFIDENCE_THRESHOLD_HECTARES
-      ? `Incertidumbre espacial: los lotes suman ${totalEstablishmentAreaHa} ha frente a píxeles NASA SMAP de ~${SMAP_PIXEL_AREA_HECTARES} ha. Validar humedad en lomas y bajos.`
+      ? `Incertidumbre espacial: los lotes suman ${totalEstablishmentAreaHa} ha frente a píxeles NASA SMAP de ~${SMAP_PIXEL_AREA_HECTARES} ha y grilla NASA POWER de ~50 km. Validar humedad y heladas en lomas y bajos.`
       : null;
 
   const rawStrategyEvaluations = strategies.map((strategy) => {
@@ -157,12 +247,18 @@ export function evaluatePortfolioStrategies(
       lotAssignments[currentLot.id] = strategy.generateLotSequence(currentLot, horizonYears);
     });
 
+    const monthlyBareSoilRisk = computeMonthlyBareSoilProfile(
+      fieldLots,
+      lotAssignments,
+      totalEstablishmentAreaHa
+    );
+
     const yearlyTrajectory = Array.from({ length: horizonYears }, (_unusedItem, yearIndex) => {
       const waterSamples: number[] = [];
       const soilSamples: number[] = [];
       const marginSamples: number[] = [];
 
-      climateHistory.forEach((climateRecord) => {
+      perturbedClimateSeries.forEach((climateRecord) => {
         let weightedPortfolioWater = 0;
         let weightedPortfolioSoil = 0;
         let totalPortfolioMarginUsd = 0;
@@ -208,6 +304,7 @@ export function evaluatePortfolioStrategies(
       description: strategy.description,
       lotAssignments,
       yearlyTrajectory,
+      monthlyBareSoilRisk,
       spatialUncertaintyWarning,
     };
   });
@@ -236,12 +333,25 @@ export function evaluatePortfolioStrategies(
 
     const pros: string[] = [];
     const cons: string[] = [];
+    const informationGaps: string[] = [
+      'Los sensores satelitales no detectan compactación subsuperficial ni niveles locales de fósforo/pH (requiere muestreo de suelo).',
+      'El modelo no incluye presión específica de malezas resistentes del lote ni disponibilidad local de maquinaria/semillas.',
+    ];
+
+    const highBareMonthsCount = evaluation.monthlyBareSoilRisk.filter(
+      (bareFraction) => bareFraction >= 0.6
+    ).length;
 
     if (evaluation.strategyId === baselineEvaluation.strategyId) {
       pros.push('Sin curva de aprendizaje ni cambios en logística o maquinaria actual.');
       cons.push(
-        `Alta exposición en años secos (P10 cae a USD ${finalYearMetrics.grossMarginTotalUsd.p10.toLocaleString()}).`
+        `Alta exposición en años secos/heladas (P10 cae a USD ${finalYearMetrics.grossMarginTotalUsd.p10.toLocaleString()}).`
       );
+      if (highBareMonthsCount >= 5) {
+        cons.push(
+          `Deja el suelo descubierto ${highBareMonthsCount} meses al año, elevando el riesgo de erosión y evaporación.`
+        );
+      }
     } else {
       const floorProtectionDeltaUsd =
         finalYearMetrics.grossMarginTotalUsd.p10 - baselineFinalMetrics.grossMarginTotalUsd.p10;
@@ -252,7 +362,7 @@ export function evaluatePortfolioStrategies(
 
       if (floorProtectionDeltaUsd > 0) {
         pros.push(
-          `Protege el piso en años secos: +USD ${floorProtectionDeltaUsd.toLocaleString()} en percentil P10.`
+          `Protege el piso en años adversos: +USD ${floorProtectionDeltaUsd.toLocaleString()} en percentil P10.`
         );
       }
       if (soilImprovementDelta > 0) {
@@ -271,6 +381,9 @@ export function evaluatePortfolioStrategies(
       );
       if (usesCoverCrops) {
         cons.push('Requiere inversión directa en cultivos de servicio sin cosecha comercial.');
+        informationGaps.push(
+          'Definir fecha exacta de secado/rolado de Vicia + Centeno según pronóstico local para no consumir agua del maíz siguiente.'
+        );
       }
     }
 
@@ -279,6 +392,7 @@ export function evaluatePortfolioStrategies(
       weightedScore,
       pros,
       cons,
+      informationGaps,
     };
   });
 }
