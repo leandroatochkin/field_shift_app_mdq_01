@@ -1,0 +1,660 @@
+/**
+ * @file FieldMap.tsx
+ * @brief Mapa satelital interactivo multicampo con pantalla completa, rotación y redimensionado.
+ */
+
+import { divIcon, type DragEndEvent, type LeafletEvent } from 'leaflet';
+import 'leaflet/dist/leaflet.css';
+import React, { useEffect, useState } from 'react';
+import {
+  MapContainer,
+  Marker,
+  Polygon,
+  Polyline,
+  TileLayer,
+  Tooltip,
+  useMap,
+  useMapEvents,
+} from 'react-leaflet';
+import { CROPS } from '../domain/crops';
+import {
+  type AreaMeasurementUnit,
+  computeAreaHectaresFromCornerDrag,
+  computeParcelPolygonCoordinates,
+  computeRotationDegreesFromHandleDrag,
+  computeRotationHandleCoordinate,
+  convertAreaFromHectares,
+  convertAreaToHectares,
+} from '../domain/parcelGeometry';
+import { type FieldLot, type SoilType } from '../domain/types';
+
+/**
+ * @brief Propiedades del componente FieldMap.
+ */
+export interface FieldMapProps {
+  fieldLots: FieldLot[];
+  selectedLotId: string;
+  viewportCenter: [number, number];
+  onSelectLot: (lotId: string) => void;
+  onUpdateLot: (updatedLot: FieldLot) => void;
+  onAddLotAtCoordinates: (coordinates: [number, number]) => void;
+  onMoveActiveLotToCoordinates: (coordinates: [number, number]) => void;
+  onDeleteLot: (lotId: string) => void;
+}
+
+/** @brief Modo de interacción al hacer clic sobre el terreno en el mapa satelital. */
+type MapClickActionMode = 'add_lot' | 'move_selected_lot';
+
+/** @brief Etiquetas legibles para los tipos de suelo agronómicos. */
+const SOIL_TYPE_LABELS: Record<SoilType, string> = {
+  sandy: 'Loma Arenosa (Baja retención)',
+  loam: 'Franco Profundo (Alta retención)',
+  clay: 'Arcilloso (Riesgo encharcamiento)',
+  degraded: 'Degradado / Baja Materia Orgánica',
+};
+
+/** @brief Etiquetas cortas para las unidades de superficie. */
+const AREA_UNIT_LABELS: Record<AreaMeasurementUnit, string> = {
+  ha: 'Hectáreas (ha)',
+  m2: 'Metros² (m²)',
+  km2: 'Kilómetros² (km²)',
+};
+
+/** @brief Servicio gratuito de imágenes satelitales globales de alta resolución. */
+const SATELLITE_TILE_URL =
+  'https://server.arcgisonline.com/ArcGIS/rest/services/World_Imagery/MapServer/tile/{z}/{y}/{x}';
+
+/** @brief Capa transparente de referencia de rutas y localidades. */
+const REFERENCE_LABELS_TILE_URL =
+  'https://services.arcgisonline.com/ArcGIS/rest/services/Reference/World_Boundaries_and_Places/MapServer/tile/{z}/{y}/{x}';
+
+/** @brief Ícono visual para las esquinas arrastrables de redimensionado. */
+const CORNER_RESIZE_ICON = divIcon({
+  className: 'parcel-corner-handle',
+  html: '<div style="width:12px;height:12px;background:#ffffff;border:2px solid #0f172a;border-radius:2px;cursor:nwse-resize;box-shadow:0 1px 3px rgba(0,0,0,0.6);"></div>',
+  iconSize: [12, 12],
+  iconAnchor: [6, 6],
+});
+
+/** @brief Ícono visual para la manija superior de rotación del potrero. */
+const ROTATION_HANDLE_ICON = divIcon({
+  className: 'parcel-rotation-handle',
+  html: '<div style="width:14px;height:14px;background:#10b981;border:2px solid #ffffff;border-radius:9999px;cursor:grab;box-shadow:0 1px 4px rgba(0,0,0,0.7);"></div>',
+  iconSize: [14, 14],
+  iconAnchor: [7, 7],
+});
+
+/**
+ * @brief Resuelve los colores de borde y relleno del polígono según la capa activa.
+ * @param fieldLot Lote a representar en el mapa.
+ * @param showSmapOverlay Indica si se visualiza humedad satelital SMAP o tipo de suelo.
+ * @param isSelected Indica si el lote está actualmente seleccionado por el usuario.
+ * @returns Configuración de estilo compatible con Leaflet PathOptions.
+ */
+function resolvePolygonStyleOptions(
+  fieldLot: FieldLot,
+  showSmapOverlay: boolean,
+  isSelected: boolean
+): { color: string; fillColor: string; fillOpacity: number; weight: number } {
+  const borderColor = isSelected ? '#facc15' : '#ffffff';
+  const borderWeight = isSelected ? 3 : 2;
+
+  if (showSmapOverlay) {
+    if (fieldLot.initialMoistureMm >= 110) {
+      return { color: borderColor, fillColor: '#0284c7', fillOpacity: 0.42, weight: borderWeight };
+    }
+    if (fieldLot.initialMoistureMm >= 80) {
+      return { color: borderColor, fillColor: '#0d9488', fillOpacity: 0.42, weight: borderWeight };
+    }
+    return { color: borderColor, fillColor: '#d97706', fillOpacity: 0.48, weight: borderWeight };
+  }
+
+  const soilFillPalette: Record<SoilType, string> = {
+    loam: '#059669',
+    clay: '#4f46e5',
+    sandy: '#d97706',
+    degraded: '#e11d48',
+  };
+
+  return {
+    color: borderColor,
+    fillColor: soilFillPalette[fieldLot.soilType],
+    fillOpacity: 0.42,
+    weight: borderWeight,
+  };
+}
+
+/**
+ * @brief Subcomponente interno de Leaflet que captura clics sobre el terreno satelital.
+ */
+interface TerrainClickListenerProps {
+  onTerrainClick: (clickedCoordinates: [number, number]) => void;
+}
+
+const TerrainClickListener: React.FC<TerrainClickListenerProps> = ({ onTerrainClick }) => {
+  useMapEvents({
+    click(leafletMouseEvent) {
+      const roundedLatitude = Number(leafletMouseEvent.latlng.lat.toFixed(4));
+      const roundedLongitude = Number(leafletMouseEvent.latlng.lng.toFixed(4));
+      onTerrainClick([roundedLatitude, roundedLongitude]);
+    },
+  });
+  return null;
+};
+
+/**
+ * @brief Subcomponente interno que sincroniza el centro de cámara y recalcula el tamaño al alternar pantalla completa.
+ */
+interface MapViewportControllerProps {
+  targetCenter: [number, number];
+  isFullscreen: boolean;
+}
+
+const MapViewportController: React.FC<MapViewportControllerProps> = ({
+  targetCenter,
+  isFullscreen,
+}) => {
+  const mapInstance = useMap();
+
+  useEffect(() => {
+    mapInstance.flyTo(targetCenter, 13, { duration: 1.1 });
+  }, [mapInstance, targetCenter]);
+
+  useEffect(() => {
+    const resizeTimer = setTimeout(() => {
+      mapInstance.invalidateSize();
+    }, 60);
+    return () => clearTimeout(resizeTimer);
+  }, [mapInstance, isFullscreen]);
+
+  return null;
+};
+
+/**
+ * @brief Renderiza el mapa satelital multicampo con edición geométrica, rotación y vista expandida.
+ * @param props Estado de la cartera de lotes, coordenadas de cámara y manejadores de edición.
+ * @returns Elemento JSX con el visor satelital interactivo y controles de parcela.
+ */
+export const FieldMap: React.FC<FieldMapProps> = ({
+  fieldLots,
+  selectedLotId,
+  viewportCenter,
+  onSelectLot,
+  onUpdateLot,
+  onAddLotAtCoordinates,
+  onMoveActiveLotToCoordinates,
+  onDeleteLot
+}) => {
+  const [showSmapLayer, setShowSmapLayer] = useState<boolean>(true);
+  const [clickActionMode, setClickActionMode] = useState<MapClickActionMode>('add_lot');
+  const [isFullscreen, setIsFullscreen] = useState<boolean>(false);
+  const [areaUnit, setAreaUnit] = useState<AreaMeasurementUnit>('ha');
+
+  useEffect(() => {
+    if (!isFullscreen) return;
+
+    const handleEscapeKey = (keyboardEvent: KeyboardEvent): void => {
+      if (keyboardEvent.key === 'Escape') {
+        setIsFullscreen(false);
+      }
+    };
+
+    window.addEventListener('keydown', handleEscapeKey);
+    return () => window.removeEventListener('keydown', handleEscapeKey);
+  }, [isFullscreen]);
+
+  const activeLot =
+    fieldLots.find((candidateLot) => candidateLot.id === selectedLotId) ?? fieldLots[0];
+
+  const totalHectares = Number(
+    fieldLots
+      .reduce((hectareSum, currentLot) => hectareSum + currentLot.areaHa, 0)
+      .toFixed(2)
+  );
+
+  const effectiveClickMode: MapClickActionMode =
+    fieldLots.length >= 4 ? 'move_selected_lot' : clickActionMode;
+
+  const handleMapTerrainClick = (clickedCoordinates: [number, number]): void => {
+    if (effectiveClickMode === 'add_lot' && fieldLots.length < 4) {
+      onAddLotAtCoordinates(clickedCoordinates);
+      return;
+    }
+    onMoveActiveLotToCoordinates(clickedCoordinates);
+  };
+
+  const handleRotationSlotChange = (campaignSlotIndex: number, selectedCropId: string): void => {
+    if (!activeLot) return;
+
+    const updatedSequence = [...activeLot.currentRotation];
+    updatedSequence[campaignSlotIndex] = selectedCropId;
+
+    onUpdateLot({
+      ...activeLot,
+      currentRotation: updatedSequence,
+    });
+  };
+
+  const handleManualAreaInput = (rawAreaValue: number): void => {
+    if (!activeLot || Number.isNaN(rawAreaValue)) return;
+    const updatedAreaHectares = convertAreaToHectares(rawAreaValue, areaUnit);
+    onUpdateLot({
+      ...activeLot,
+      areaHa: updatedAreaHectares,
+    });
+  };
+
+  const handleManualRotationInput = (rawDegrees: number): void => {
+    if (!activeLot || Number.isNaN(rawDegrees)) return;
+    const normalizedDegrees = ((Math.round(rawDegrees) % 360) + 360) % 360;
+    onUpdateLot({
+      ...activeLot,
+      rotationDeg: normalizedDegrees,
+    });
+  };
+
+  const commercialCropKeys = Object.keys(CROPS).filter(
+    (cropCandidateKey) => CROPS[cropCandidateKey].family !== 'cover'
+  );
+
+  const activeLotRotationDeg = activeLot?.rotationDeg ?? 0;
+  const activeLotVertices = activeLot
+    ? computeParcelPolygonCoordinates(
+        activeLot.coordinates,
+        activeLot.areaHa,
+        activeLotRotationDeg
+      )
+    : [];
+  const activeLotRotationHandle = activeLot
+    ? computeRotationHandleCoordinate(
+        activeLot.coordinates,
+        activeLot.areaHa,
+        activeLotRotationDeg
+      )
+    : null;
+
+  const displayedAreaValue = activeLot
+    ? convertAreaFromHectares(activeLot.areaHa, areaUnit)
+    : 0;
+
+  const areaStepByUnit: Record<AreaMeasurementUnit, number> = {
+    ha: 1,
+    m2: 500,
+    km2: 0.05,
+  };
+
+  const containerWrapperClass = isFullscreen
+    ? 'fixed inset-0 z-50 flex flex-col bg-white p-4'
+    : 'rounded-xl border border-slate-200 bg-white p-4 shadow-sm';
+
+  const mapContainerHeightClass = isFullscreen
+    ? 'relative min-h-[340px] flex-1 w-full overflow-hidden rounded-lg border border-slate-300'
+    : 'relative h-72 w-full overflow-hidden rounded-lg border border-slate-300';
+
+  return (
+    <section className={containerWrapperClass}>
+      <div className="mb-3 flex flex-wrap items-center justify-between gap-2">
+        <div>
+          <h2 className="text-base font-semibold text-slate-800">
+            Mapa Satelital Multicampo ({fieldLots.length}/4 lotes · {totalHectares} ha)
+          </h2>
+          <p className="text-xs text-slate-500">
+            Hacé clic en el mapa para ubicar lotes; arrastrá las esquinas para escalar o el punto
+            verde para rotar.
+          </p>
+        </div>
+
+        <div className="flex flex-wrap items-center gap-1.5">
+          <button
+            type="button"
+            onClick={() => setShowSmapLayer((previousState) => !previousState)}
+            className={`rounded-lg px-2.5 py-1.5 text-xs font-medium transition ${
+              showSmapLayer
+                ? 'bg-sky-100 text-sky-800 ring-1 ring-sky-400'
+                : 'bg-slate-100 text-slate-700'
+            }`}
+          >
+            {showSmapLayer ? 'Capa NASA SMAP: ON' : 'Capa Tipo de Suelo'}
+          </button>
+
+          {fieldLots.length < 4 && (
+            <button
+              type="button"
+              onClick={() =>
+                setClickActionMode((previousMode) =>
+                  previousMode === 'add_lot' ? 'move_selected_lot' : 'add_lot'
+                )
+              }
+              className={`rounded-lg px-2.5 py-1.5 text-xs font-medium transition ${
+                effectiveClickMode === 'add_lot'
+                  ? 'bg-emerald-600 text-white'
+                  : 'bg-amber-100 text-amber-900 ring-1 ring-amber-400'
+              }`}
+            >
+              {effectiveClickMode === 'add_lot'
+                ? 'Clic en mapa: + Nuevo Lote'
+                : 'Clic en mapa: Mover Lote Activo'}
+            </button>
+          )}
+
+          {fieldLots.length > 1 && (
+            <button
+              type="button"
+              onClick={() => onDeleteLot(activeLot.id)}
+              className="rounded border border-rose-200 bg-rose-50 px-2 py-0.5 text-[11px] font-medium text-rose-700 hover:bg-rose-100"
+            >
+              Eliminar lote
+            </button>
+          )}
+
+          <button
+            type="button"
+            onClick={() => setIsFullscreen((previousState) => !previousState)}
+            className="rounded-lg border border-slate-300 bg-slate-800 px-2.5 py-1.5 text-xs font-semibold text-white hover:bg-slate-700"
+          >
+            {isFullscreen ? 'Salir Pantalla Completa (Esc)' : 'Pantalla Completa'}
+          </button>
+        </div>
+      </div>
+
+      {/* Visor Satelital Interactivo Leaflet */}
+      <div className={mapContainerHeightClass}>
+        <MapContainer
+          center={viewportCenter}
+          zoom={13}
+          scrollWheelZoom={true}
+          className="z-0 h-full w-full"
+        >
+          <TileLayer
+            attribution="Tiles &copy; Esri &mdash; Source: Esri, Maxar, Earthstar Geographics"
+            url={SATELLITE_TILE_URL}
+          />
+          <TileLayer url={REFERENCE_LABELS_TILE_URL} />
+
+          <MapViewportController targetCenter={viewportCenter} isFullscreen={isFullscreen} />
+          <TerrainClickListener onTerrainClick={handleMapTerrainClick} />
+
+          {fieldLots.map((currentLot) => {
+            const isSelected = currentLot.id === activeLot?.id;
+            const parcelVertices = computeParcelPolygonCoordinates(
+              currentLot.coordinates,
+              currentLot.areaHa,
+              currentLot.rotationDeg ?? 0
+            );
+            const polygonStyle = resolvePolygonStyleOptions(
+              currentLot,
+              showSmapLayer,
+              isSelected
+            );
+
+            return (
+              <Polygon
+                key={currentLot.id}
+                positions={parcelVertices}
+                pathOptions={polygonStyle}
+                eventHandlers={{
+                  click: (leafletEvent) => {
+                    leafletEvent.originalEvent.stopPropagation();
+                    onSelectLot(currentLot.id);
+                  },
+                }}
+              >
+                <Tooltip sticky>
+                  <div className="text-xs">
+                    <strong>{currentLot.name}</strong> ({currentLot.areaHa} ha ·{' '}
+                    {currentLot.rotationDeg ?? 0}°)
+                    <br />
+                    SMAP: {currentLot.initialMoistureMm} mm · {SOIL_TYPE_LABELS[currentLot.soilType]}
+                  </div>
+                </Tooltip>
+              </Polygon>
+            );
+          })}
+
+          {/* Controles geométricos arrastrables sobre el lote seleccionado */}
+          {activeLot &&
+            activeLotVertices.map((cornerCoordinate, cornerIndex) => (
+              <Marker
+                key={`${activeLot.id}-corner-${cornerIndex}`}
+                position={cornerCoordinate}
+                icon={CORNER_RESIZE_ICON}
+                draggable={true}
+                eventHandlers={{
+                  drag: (dragEvent: LeafletEvent) => {
+                    const markerPosition = dragEvent.target.getLatLng();
+                    const updatedAreaHa = computeAreaHectaresFromCornerDrag(activeLot.coordinates, [
+                      markerPosition.lat,
+                      markerPosition.lng,
+                    ]);
+                    onUpdateLot({
+                      ...activeLot,
+                      areaHa: updatedAreaHa,
+                    });
+                  },
+                  dragend: (dragEndEvent: DragEndEvent) => {
+                    const markerPosition = dragEndEvent.target.getLatLng();
+                    const updatedAreaHa = computeAreaHectaresFromCornerDrag(activeLot.coordinates, [
+                      markerPosition.lat,
+                      markerPosition.lng,
+                    ]);
+                    onUpdateLot({
+                      ...activeLot,
+                      areaHa: updatedAreaHa,
+                    });
+                  },
+                }}
+              />
+            ))}
+
+          {activeLot && activeLotRotationHandle && (
+            <>
+              <Polyline
+                positions={[activeLot.coordinates, activeLotRotationHandle]}
+                pathOptions={{ color: '#10b981', weight: 2, dashArray: '4 4' }}
+              />
+              <Marker
+                position={activeLotRotationHandle}
+                icon={ROTATION_HANDLE_ICON}
+                draggable={true}
+                eventHandlers={{
+                  drag: (dragEvent: LeafletEvent) => {
+                    const handlePosition = dragEvent.target.getLatLng();
+                    const updatedDegrees = computeRotationDegreesFromHandleDrag(
+                      activeLot.coordinates,
+                      [handlePosition.lat, handlePosition.lng]
+                    );
+                    onUpdateLot({
+                      ...activeLot,
+                      rotationDeg: updatedDegrees,
+                    });
+                  },
+                  dragend: (dragEndEvent: DragEndEvent) => {
+                    const handlePosition = dragEndEvent.target.getLatLng();
+                    const updatedDegrees = computeRotationDegreesFromHandleDrag(
+                      activeLot.coordinates,
+                      [handlePosition.lat, handlePosition.lng]
+                    );
+                    onUpdateLot({
+                      ...activeLot,
+                      rotationDeg: updatedDegrees,
+                    });
+                  },
+                }}
+              >
+                <Tooltip direction="top">Rotar lote ({activeLotRotationDeg}°)</Tooltip>
+              </Marker>
+            </>
+          )}
+        </MapContainer>
+      </div>
+
+      {/* Selector rápido de pestañas por lote */}
+      <div className="mt-3 flex flex-wrap gap-1.5">
+        {fieldLots.map((lotItem) => {
+          const isSelected = lotItem.id === activeLot?.id;
+          return (
+            <button
+              key={lotItem.id}
+              type="button"
+              onClick={() => onSelectLot(lotItem.id)}
+              className={`rounded-md px-2.5 py-1 text-xs font-medium transition ${
+                isSelected
+                  ? 'bg-slate-800 text-white'
+                  : 'bg-slate-100 text-slate-700 hover:bg-slate-200'
+              }`}
+            >
+              {lotItem.name} ({lotItem.areaHa} ha)
+            </button>
+          );
+        })}
+      </div>
+
+      {/* Panel de atributos geométricos, edáficos y secuencia histórica del lote activo */}
+      {activeLot && (
+        <div className="mt-3 space-y-3 rounded-lg bg-slate-50 p-3">
+          <div className="flex items-center justify-between text-[11px] text-slate-500">
+            <span>
+              Editando: <strong className="text-slate-700">{activeLot.name}</strong>
+            </span>
+            <span className="font-mono">
+              GPS: {activeLot.coordinates[0]}, {activeLot.coordinates[1]}
+            </span>
+          </div>
+
+          {/* Geometría manual: Superficie multi-unidad + Orientación */}
+          <div className="grid grid-cols-1 gap-3 sm:grid-cols-3">
+            <div>
+              <label className="block text-xs font-medium text-slate-600">Unidad de Medida</label>
+              <select
+                aria-label="Seleccionar unidad de superficie"
+                value={areaUnit}
+                onChange={(changeEvent: React.ChangeEvent<HTMLSelectElement>) =>
+                  setAreaUnit(changeEvent.target.value as AreaMeasurementUnit)
+                }
+                className="mt-1 w-full rounded border border-slate-300 bg-white px-2 py-1.5 text-xs"
+              >
+                {(Object.keys(AREA_UNIT_LABELS) as AreaMeasurementUnit[]).map((unitKey) => (
+                  <option key={unitKey} value={unitKey}>
+                    {AREA_UNIT_LABELS[unitKey]}
+                  </option>
+                ))}
+              </select>
+            </div>
+
+            <div>
+              <label className="block text-xs font-medium text-slate-600">
+                Superficie ({areaUnit})
+              </label>
+              <input
+                type="number"
+                min={0}
+                step={areaStepByUnit[areaUnit]}
+                value={displayedAreaValue}
+                onChange={(changeEvent: React.ChangeEvent<HTMLInputElement>) =>
+                  handleManualAreaInput(Number(changeEvent.target.value))
+                }
+                className="mt-1 w-full rounded border border-slate-300 bg-white px-2 py-1.5 text-xs"
+              />
+            </div>
+
+            <div>
+              <label className="block text-xs font-medium text-slate-600">
+                Rotación ({activeLotRotationDeg}°)
+              </label>
+              <div className="mt-1 flex items-center gap-2">
+                <input
+                  type="range"
+                  min={0}
+                  max={359}
+                  step={1}
+                  value={activeLotRotationDeg}
+                  onChange={(changeEvent: React.ChangeEvent<HTMLInputElement>) =>
+                    handleManualRotationInput(Number(changeEvent.target.value))
+                  }
+                  className="h-2 w-full cursor-pointer accent-emerald-600"
+                />
+                <input
+                  type="number"
+                  min={0}
+                  max={359}
+                  value={activeLotRotationDeg}
+                  onChange={(changeEvent: React.ChangeEvent<HTMLInputElement>) =>
+                    handleManualRotationInput(Number(changeEvent.target.value))
+                  }
+                  className="w-14 rounded border border-slate-300 bg-white px-1.5 py-1 text-right font-mono text-xs"
+                />
+              </div>
+            </div>
+          </div>
+
+          {/* Atributos agronómicos */}
+          <div className="grid grid-cols-1 gap-3 border-t border-slate-200 pt-2.5 sm:grid-cols-2">
+            <div>
+              <label className="block text-xs font-medium text-slate-600">Tipo de Suelo</label>
+              <select
+                value={activeLot.soilType}
+                onChange={(changeEvent: React.ChangeEvent<HTMLSelectElement>) =>
+                  onUpdateLot({
+                    ...activeLot,
+                    soilType: changeEvent.target.value as SoilType,
+                  })
+                }
+                className="mt-1 w-full rounded border border-slate-300 bg-white px-2 py-1.5 text-xs"
+              >
+                {(Object.keys(SOIL_TYPE_LABELS) as SoilType[]).map((soilKey) => (
+                  <option key={soilKey} value={soilKey}>
+                    {SOIL_TYPE_LABELS[soilKey]}
+                  </option>
+                ))}
+              </select>
+            </div>
+
+            <div>
+              <label className="block text-xs font-medium text-slate-600">
+                Humedad SMAP (mm)
+              </label>
+              <input
+                type="number"
+                min={20}
+                max={180}
+                value={activeLot.initialMoistureMm}
+                onChange={(changeEvent: React.ChangeEvent<HTMLInputElement>) =>
+                  onUpdateLot({
+                    ...activeLot,
+                    initialMoistureMm: Math.max(20, Number(changeEvent.target.value)),
+                  })
+                }
+                className="mt-1 w-full rounded border border-slate-300 bg-white px-2 py-1.5 text-xs"
+              />
+            </div>
+          </div>
+
+          {/* Rotación histórica del lote */}
+          <div className="border-t border-slate-200 pt-2">
+            <span className="block text-xs font-medium text-slate-600">
+              Rotación Actual del Lote (Últimas 3 Campañas · Línea Base)
+            </span>
+            <div className="mt-1.5 grid grid-cols-3 gap-2">
+              {[0, 1, 2].map((campaignSlotIndex) => (
+                <select
+                  key={campaignSlotIndex}
+                  value={activeLot.currentRotation[campaignSlotIndex] ?? 'soybean'}
+                  onChange={(changeEvent: React.ChangeEvent<HTMLSelectElement>) =>
+                    handleRotationSlotChange(campaignSlotIndex, changeEvent.target.value)
+                  }
+                  className="rounded border border-slate-300 bg-white px-2 py-1.5 text-xs"
+                >
+                  {commercialCropKeys.map((cropOptionKey) => (
+                    <option key={cropOptionKey} value={cropOptionKey}>
+                      {CROPS[cropOptionKey].name}
+                    </option>
+                  ))}
+                </select>
+              ))}
+            </div>
+          </div>
+        </div>
+      )}
+    </section>
+  );
+};
