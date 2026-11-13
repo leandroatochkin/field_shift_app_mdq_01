@@ -87,10 +87,34 @@ export interface StrategyEvaluation {
     soilOrganicDelta: UncertaintyBand;
     grossMarginTotalUsd: UncertaintyBand;
   }[];
-  monthlyBareSoilRisk: number[]; // 12 valores (0 a 1): proporción de superficie desnuda por mes
+  monthlyBareSoilRisk: number[];
   weightedScore: number;
   pros: string[];
   cons: string[];
   informationGaps: string[];
+  soilChemistryAlerts: string[];
   spatialUncertaintyWarning: string | null;
+}
+
+/**
+ * @brief Datos opcionales provenientes de análisis químico de suelo en laboratorio.
+ */
+export interface SoilLabAnalysis {
+  phosphorusPpm?: number; // Fósforo extractable Bray-1 (ppm)
+  phLevel?: number;       // Acidez/alcalinidad en escala 4.0 a 9.5
+}
+
+/**
+ * @brief Representa una parcela individual dentro de la cartera multicampo del productor.
+ */
+export interface FieldLot {
+  id: string;
+  name: string;
+  areaHa: number;
+  soilType: SoilType;
+  initialMoistureMm: number;
+  currentRotation: string[];
+  coordinates: [number, number];
+  rotationDeg?: number;
+  soilLabData?: SoilLabAnalysis;
 }

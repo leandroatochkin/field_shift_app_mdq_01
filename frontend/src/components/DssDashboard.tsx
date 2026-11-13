@@ -1,6 +1,6 @@
 /**
  * @file DssDashboard.tsx
- * @brief Tablero de soporte a decisiones (DSS) con bandas de incertidumbre P10/P50/P90 multi-métrica y trade-offs.
+ * @brief Tablero de soporte a decisiones (DSS) con incertidumbre P10/P50/P90, cobertura mensual y vacíos de información.
  */
 
 import React, { useState } from 'react';
@@ -31,6 +31,22 @@ export interface DssDashboardProps {
 
 /** @brief Dimensiones biofísicas y económicas seleccionables en el gráfico de abanico. */
 type FanChartMetricKey = 'margin' | 'water' | 'soil';
+
+/** @brief Abreviaturas de los 12 meses calendario para el mapa de cobertura vegetal. */
+const CALENDAR_MONTH_LABELS: string[] = [
+  'Ene',
+  'Feb',
+  'Mar',
+  'Abr',
+  'May',
+  'Jun',
+  'Jul',
+  'Ago',
+  'Sep',
+  'Oct',
+  'Nov',
+  'Dic',
+];
 
 /**
  * @brief Configuración visual y de unidades para cada métrica proyectada.
@@ -99,7 +115,34 @@ function extractBandForMetric(
 }
 
 /**
- * @brief Renderiza la comparativa de estrategias, proyección con bandas de riesgo y trade-offs.
+ * @brief Determina el estilo visual y etiqueta de riesgo para un mes según su fracción de suelo desnudo.
+ * @param bareSoilFraction Proporción de superficie sin cobertura viva (0.0 a 1.0).
+ * @returns Clases CSS de color y etiqueta descriptiva corta.
+ */
+function resolveMonthlyCoverBadge(bareSoilFraction: number): {
+  containerClass: string;
+  statusText: string;
+} {
+  if (bareSoilFraction >= 0.7) {
+    return {
+      containerClass: 'border-rose-300 bg-rose-100/80 text-rose-900',
+      statusText: 'Desnudo',
+    };
+  }
+  if (bareSoilFraction >= 0.35) {
+    return {
+      containerClass: 'border-amber-300 bg-amber-100/80 text-amber-900',
+      statusText: 'Parcial',
+    };
+  }
+  return {
+    containerClass: 'border-emerald-300 bg-emerald-100/80 text-emerald-900',
+    statusText: 'Cubierto',
+  };
+}
+
+/**
+ * @brief Renderiza la comparativa de estrategias, proyección con bandas de riesgo, suelo desnudo y trade-offs.
  * @param props Evaluaciones generadas por el motor y listado de lotes para mostrar asignaciones.
  * @returns Elemento JSX del tablero de decisión.
  */
@@ -134,6 +177,10 @@ export const DssDashboard: React.FC<DssDashboardProps> = ({ evaluations, fieldLo
   const formatMetricNumber = (numericValue: number): string =>
     `${activeMetricConfig.unitPrefix}${numericValue.toLocaleString()}${activeMetricConfig.unitSuffix}`;
 
+  const highBareSoilMonthsCount = activeEvaluation.monthlyBareSoilRisk.filter(
+    (bareFraction) => bareFraction >= 0.7
+  ).length;
+
   return (
     <section className="space-y-4">
       {/* Alerta honesta de resolución satelital */}
@@ -141,6 +188,21 @@ export const DssDashboard: React.FC<DssDashboardProps> = ({ evaluations, fieldLo
         <div className="rounded-lg border border-amber-300 bg-amber-50 p-3 text-xs text-amber-900">
           <strong>Nota de Incertidumbre Espacial:</strong>{' '}
           {activeEvaluation.spatialUncertaintyWarning}
+        </div>
+      )}
+      
+
+      {/* Alertas agronómicas derivadas de análisis de suelo local (Fósforo / pH) */}
+      {activeEvaluation.soilChemistryAlerts.length > 0 && (
+        <div className="rounded-lg border border-rose-300 bg-rose-50 p-3 text-xs text-rose-900">
+          <strong className="block font-semibold">
+            Diagnóstico de Química Edáfica (Ground-Truthing Local):
+          </strong>
+          <ul className="mt-1 list-disc space-y-0.5 pl-4">
+            {activeEvaluation.soilChemistryAlerts.map((alertMessage, alertIndex) => (
+              <li key={alertIndex}>{alertMessage}</li>
+            ))}
+          </ul>
         </div>
       )}
 
@@ -243,20 +305,13 @@ export const DssDashboard: React.FC<DssDashboardProps> = ({ evaluations, fieldLo
               <XAxis dataKey="campaignLabel" tick={{ fontSize: 12 }} />
               <YAxis tick={{ fontSize: 12 }} />
               <Tooltip
-                formatter={(metricValue) => {
-                  if (typeof metricValue === 'number') {
-                    return formatMetricNumber(metricValue);
-                  }
-                  if (
-                    Array.isArray(metricValue) &&
-                    metricValue.length >= 2 &&
-                    typeof metricValue[0] === 'number' &&
-                    typeof metricValue[1] === 'number'
-                  ) {
-                    return `${formatMetricNumber(metricValue[0])} – ${formatMetricNumber(metricValue[1])}`;
-                  }
-                  return metricValue == null ? '' : String(metricValue);
-                }}
+                formatter={(metricValue) =>
+                  Array.isArray(metricValue)
+                    ? `${formatMetricNumber(metricValue[0])} – ${formatMetricNumber(metricValue[1])}`
+                    : metricValue == null
+                      ? ''
+                      : formatMetricNumber(Number(metricValue))
+                }
               />
               <Area
                 type="monotone"
@@ -286,11 +341,55 @@ export const DssDashboard: React.FC<DssDashboardProps> = ({ evaluations, fieldLo
         </div>
       </div>
 
-      {/* Trade-offs explícitos: Ventajas vs Desventajas */}
-      <div className="grid grid-cols-1 gap-4 md:grid-cols-2">
+      {/* Calendario Mensual de Cobertura Vegetal y Ventanas de Suelo Desnudo */}
+      <div className="rounded-xl border border-slate-200 bg-white p-4 shadow-sm">
+        <div className="mb-2.5 flex flex-wrap items-center justify-between gap-2">
+          <div>
+            <h4 className="text-xs font-bold uppercase tracking-wider text-slate-800">
+              Ventanas Estacionales de Cobertura y Suelo Desnudo (Ene – Dic)
+            </h4>
+            <p className="text-xs text-slate-500">
+              Identifica meses críticos donde el lote queda expuesto a erosión y pérdida de humedad
+              (patrón NDVI bajo).
+            </p>
+          </div>
+          <span
+            className={`rounded-full px-2.5 py-0.5 font-mono text-[11px] font-semibold ${
+              highBareSoilMonthsCount >= 5
+                ? 'bg-rose-100 text-rose-800'
+                : 'bg-emerald-100 text-emerald-800'
+            }`}
+          >
+            {highBareSoilMonthsCount} meses críticos descubiertos
+          </span>
+        </div>
+
+        <div className="grid grid-cols-4 gap-1.5 sm:grid-cols-6 md:grid-cols-12">
+          {activeEvaluation.monthlyBareSoilRisk.map((bareSoilFraction, monthIndex) => {
+            const coverPercentage = Math.round((1 - bareSoilFraction) * 100);
+            const badgeStyle = resolveMonthlyCoverBadge(bareSoilFraction);
+
+            return (
+              <div
+                key={CALENDAR_MONTH_LABELS[monthIndex]}
+                className={`flex flex-col items-center rounded-lg border px-1.5 py-2 text-center ${badgeStyle.containerClass}`}
+              >
+                <span className="text-[11px] font-bold">{CALENDAR_MONTH_LABELS[monthIndex]}</span>
+                <span className="mt-0.5 font-mono text-xs font-semibold">{coverPercentage}%</span>
+                <span className="text-[9px] uppercase tracking-tight opacity-85">
+                  {badgeStyle.statusText}
+                </span>
+              </div>
+            );
+          })}
+        </div>
+      </div>
+
+      {/* Auditoría de Trade-offs: Ventajas, Desventajas y Vacíos de Información */}
+      <div className="grid grid-cols-1 gap-3 md:grid-cols-3">
         <div className="rounded-xl border border-emerald-200 bg-emerald-50/40 p-4">
           <h4 className="text-xs font-bold uppercase tracking-wider text-emerald-800">
-            Ventajas y Resiliencia Ganada
+            Ventajas y Resiliencia
           </h4>
           <ul className="mt-2 list-disc space-y-1.5 pl-4 text-xs text-slate-700">
             {activeEvaluation.pros.map((proItem, proIndex) => (
@@ -301,11 +400,22 @@ export const DssDashboard: React.FC<DssDashboardProps> = ({ evaluations, fieldLo
 
         <div className="rounded-xl border border-rose-200 bg-rose-50/40 p-4">
           <h4 className="text-xs font-bold uppercase tracking-wider text-rose-800">
-            Desventajas y Costos de Oportunidad
+            Desventajas y Riesgos
           </h4>
           <ul className="mt-2 list-disc space-y-1.5 pl-4 text-xs text-slate-700">
             {activeEvaluation.cons.map((conItem, conIndex) => (
               <li key={conIndex}>{conItem}</li>
+            ))}
+          </ul>
+        </div>
+
+        <div className="rounded-xl border border-indigo-200 bg-indigo-50/40 p-4">
+          <h4 className="text-xs font-bold uppercase tracking-wider text-indigo-900">
+            Vacíos de Información Satelital
+          </h4>
+          <ul className="mt-2 list-disc space-y-1.5 pl-4 text-xs text-slate-700">
+            {activeEvaluation.informationGaps.map((gapItem, gapIndex) => (
+              <li key={gapIndex}>{gapItem}</li>
             ))}
           </ul>
         </div>
@@ -345,6 +455,14 @@ export const DssDashboard: React.FC<DssDashboardProps> = ({ evaluations, fieldLo
             </tbody>
           </table>
         </div>
+      </div>
+
+      {/* Recordatorio de diseño centrado en el agricultor */}
+      <div className="rounded-lg border border-slate-300 bg-slate-50 px-4 py-2.5 text-[11px] text-slate-600">
+        <strong>Herramienta de apoyo a la decisión:</strong> Estas proyecciones sintetizan datos
+        satelitales de la NASA y coeficientes agronómicos regionales para explorar escenarios.{' '}
+        <strong>No reemplazan</strong> el muestreo de suelo en lote, la observación directa ni el
+        criterio del productor y su ingeniero agrónomo asesor.
       </div>
     </section>
   );

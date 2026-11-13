@@ -655,6 +655,101 @@ export const FieldMap: React.FC<FieldMapProps> = ({
           </div>
         </div>
       )}
+{/* Datos opcionales de laboratorio local (Ground-Truthing) */}
+          <div className="border-t border-slate-200 pt-2.5">
+            <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
+              <div>
+                <label className="block text-xs font-medium text-slate-600">
+                  Fósforo Bray-1 (ppm · Opcional)
+                </label>
+                <input
+                  type="number"
+                  min={1}
+                  max={150}
+                  step={1}
+                  placeholder="Sin dato satelital"
+                  value={activeLot.soilLabData?.phosphorusPpm ?? ''}
+                  onChange={(changeEvent: React.ChangeEvent<HTMLInputElement>) => {
+                    const rawText = changeEvent.target.value;
+                    const parsedPhosphorus =
+                      rawText === '' ? undefined : Math.max(0, Number(rawText));
+                    onUpdateLot({
+                      ...activeLot,
+                      soilLabData: {
+                        ...activeLot.soilLabData,
+                        phosphorusPpm: parsedPhosphorus,
+                      },
+                    });
+                  }}
+                  className="mt-1 w-full rounded border border-slate-300 bg-white px-2 py-1.5 text-xs"
+                />
+              </div>
+
+              <div>
+                <label className="block text-xs font-medium text-slate-600">
+                  pH del Suelo (4.0 – 9.5 · Opcional)
+                </label>
+                <input
+                  type="number"
+                  min={4.0}
+                  max={9.5}
+                  step={0.1}
+                  placeholder="Sin dato satelital"
+                  value={activeLot.soilLabData?.phLevel ?? ''}
+                  onChange={(changeEvent: React.ChangeEvent<HTMLInputElement>) => {
+                    const rawText = changeEvent.target.value;
+                    const parsedPh = rawText === '' ? undefined : Number(rawText);
+                    onUpdateLot({
+                      ...activeLot,
+                      soilLabData: {
+                        ...activeLot.soilLabData,
+                        phLevel: parsedPh,
+                      },
+                    });
+                  }}
+                  onBlur={() => {
+                    const currentPh = activeLot.soilLabData?.phLevel;
+                    if (typeof currentPh !== 'number' || Number.isNaN(currentPh)) return;
+                    const clampedPh = Number(Math.min(9.5, Math.max(4.0, currentPh)).toFixed(1));
+                    onUpdateLot({
+                      ...activeLot,
+                      soilLabData: {
+                        ...activeLot.soilLabData,
+                        phLevel: clampedPh,
+                      },
+                    });
+                  }}
+                  className="mt-1 w-full rounded border border-slate-300 bg-white px-2 py-1.5 text-xs"
+                />
+              </div>
+            </div>
+
+            {/* Indicador inmediato de estado químico del lote activo */}
+            <div className="mt-2">
+              {typeof activeLot.soilLabData?.phosphorusPpm === 'number' &&
+              activeLot.soilLabData.phosphorusPpm < 15 ? (
+                <p className="rounded border border-rose-200 bg-rose-50 px-2.5 py-1 text-[11px] font-medium text-rose-800">
+                  Alerta en {activeLot.name}: Fósforo bajo ({activeLot.soilLabData.phosphorusPpm}{' '}
+                  ppm &lt; 15 ppm). Penaliza leguminosas y trigo en el simulador.
+                </p>
+              ) : typeof activeLot.soilLabData?.phLevel === 'number' &&
+                (activeLot.soilLabData.phLevel < 5.6 || activeLot.soilLabData.phLevel > 7.8) ? (
+                <p className="rounded border border-amber-200 bg-amber-50 px-2.5 py-1 text-[11px] font-medium text-amber-900">
+                  Alerta en {activeLot.name}: pH {activeLot.soilLabData.phLevel} fuera de rango
+                  óptimo (6.0–7.5).
+                </p>
+              ) : typeof activeLot.soilLabData?.phosphorusPpm === 'number' ||
+                typeof activeLot.soilLabData?.phLevel === 'number' ? (
+                <p className="rounded border border-emerald-200 bg-emerald-50 px-2.5 py-1 text-[11px] font-medium text-emerald-800">
+                  Química local calibrada en rango agronómico óptimo para {activeLot.name}.
+                </p>
+              ) : (
+                <p className="text-[11px] text-slate-500">
+                  Sin análisis químico cargado: el satélite no mide nutrientes subsuperficiales.
+                </p>
+              )}
+            </div>
+          </div>
     </section>
   );
 };
