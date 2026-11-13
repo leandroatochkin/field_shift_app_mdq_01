@@ -1,11 +1,11 @@
 /**
  * @file FieldMap.tsx
- * @brief Mapa satelital interactivo multicampo con capa NASA SMAP, leyenda dinámica, rotación y redimensionado.
+ * @brief Mapa satelital interactivo multicampo con creación explícita por botón, capa SMAP, rotación y escalado.
  */
 
 import { divIcon, type DragEndEvent, type LeafletEvent } from 'leaflet';
 import 'leaflet/dist/leaflet.css';
-import React, { useEffect, useState } from 'react';
+import React, { useEffect, useRef, useState } from 'react';
 import {
   MapContainer,
   Marker,
@@ -43,8 +43,8 @@ export interface FieldMapProps {
   onDeleteLot?: (lotIdToRemove: string) => void;
 }
 
-/** @brief Modo de interacción al hacer clic sobre el terreno en el mapa satelital. */
-type MapClickActionMode = 'add_lot' | 'move_selected_lot';
+/** @brief Estados de interacción del cursor sobre el mapa satelital. */
+type MapInteractionMode = 'inspect' | 'place_new_lot' | 'move_active_lot';
 
 /** @brief Etiquetas legibles para los tipos de suelo agronómicos. */
 const SOIL_TYPE_LABELS: Record<SoilType, string> = {
@@ -126,20 +126,37 @@ function resolvePolygonStyleOptions(
 }
 
 /**
- * @brief Subcomponente interno de Leaflet que captura clics sobre el terreno satelital.
+ * @brief Subcomponente interno de Leaflet que escucha clics explícitos y rastrea el centro actual de la cámara.
  */
-interface TerrainClickListenerProps {
-  onTerrainClick: (clickedCoordinates: [number, number]) => void;
+interface MapEventsBridgeProps {
+  isPlacementActive: boolean;
+  onExplicitMapClick: (clickedCoordinates: [number, number]) => void;
+  currentCameraCenterRef: React.MutableRefObject<[number, number]>;
 }
 
-const TerrainClickListener: React.FC<TerrainClickListenerProps> = ({ onTerrainClick }) => {
-  useMapEvents({
+const MapEventsBridge: React.FC<MapEventsBridgeProps> = ({
+  isPlacementActive,
+  onExplicitMapClick,
+  currentCameraCenterRef,
+}) => {
+  const mapInstance = useMapEvents({
     click(leafletMouseEvent) {
+      if (!isPlacementActive) {
+        return;
+      }
       const roundedLatitude = Number(leafletMouseEvent.latlng.lat.toFixed(4));
       const roundedLongitude = Number(leafletMouseEvent.latlng.lng.toFixed(4));
-      onTerrainClick([roundedLatitude, roundedLongitude]);
+      onExplicitMapClick([roundedLatitude, roundedLongitude]);
+    },
+    moveend() {
+      const centerLatLng = mapInstance.getCenter();
+      currentCameraCenterRef.current = [
+        Number(centerLatLng.lat.toFixed(4)),
+        Number(centerLatLng.lng.toFixed(4)),
+      ];
     },
   });
+
   return null;
 };
 
@@ -172,7 +189,7 @@ const MapViewportController: React.FC<MapViewportControllerProps> = ({
 };
 
 /**
- * @brief Renderiza el mapa satelital multicampo con capa SMAP, leyenda dinámica, edición geométrica y química local.
+ * @brief Renderiza el mapa satelital multicampo con creación protegida por botón, capa SMAP y edición geométrica.
  * @param props Estado de la cartera de lotes, coordenadas de cámara y manejadores de edición.
  * @returns Elemento JSX con el visor satelital interactivo y controles de parcela.
  */
@@ -187,22 +204,37 @@ export const FieldMap: React.FC<FieldMapProps> = ({
   onDeleteLot,
 }) => {
   const [showSmapLayer, setShowSmapLayer] = useState<boolean>(true);
-  const [clickActionMode, setClickActionMode] = useState<MapClickActionMode>('add_lot');
+  const [interactionMode, setInteractionMode] = useState<MapInteractionMode>('inspect');
   const [isFullscreen, setIsFullscreen] = useState<boolean>(false);
   const [areaUnit, setAreaUnit] = useState<AreaMeasurementUnit>('ha');
 
+  const currentCameraCenterRef = useRef<[number, number]>(viewportCenter);
+
   useEffect(() => {
-    if (!isFullscreen) return;
+    currentCameraCenterRef.current = viewportCenter;
+  }, [viewportCenter]);
+
+  useEffect(() => {
+    if (!isFullscreen && interactionMode === 'inspect') {
+      return;
+    }
 
     const handleEscapeKey = (keyboardEvent: KeyboardEvent): void => {
-      if (keyboardEvent.key === 'Escape') {
+      if (keyboardEvent.key !== 'Escape') {
+        return;
+      }
+      if (interactionMode !== 'inspect') {
+        setInteractionMode('inspect');
+        return;
+      }
+      if (isFullscreen) {
         setIsFullscreen(false);
       }
     };
 
     window.addEventListener('keydown', handleEscapeKey);
     return () => window.removeEventListener('keydown', handleEscapeKey);
-  }, [isFullscreen]);
+  }, [isFullscreen, interactionMode]);
 
   const activeLot =
     fieldLots.find((candidateLot) => candidateLot.id === selectedLotId) ?? fieldLots[0];
@@ -213,15 +245,29 @@ export const FieldMap: React.FC<FieldMapProps> = ({
       .toFixed(2)
   );
 
-  const effectiveClickMode: MapClickActionMode =
-    fieldLots.length >= 4 ? 'move_selected_lot' : clickActionMode;
+  const canAddMoreLots = fieldLots.length < 4;
+  const effectiveInteractionMode: MapInteractionMode =
+    interactionMode === 'place_new_lot' && !canAddMoreLots ? 'inspect' : interactionMode;
 
-  const handleMapTerrainClick = (clickedCoordinates: [number, number]): void => {
-    if (effectiveClickMode === 'add_lot' && fieldLots.length < 4) {
+  const handleExplicitMapClick = (clickedCoordinates: [number, number]): void => {
+    if (effectiveInteractionMode === 'place_new_lot' && canAddMoreLots) {
       onAddLotAtCoordinates(clickedCoordinates);
+      setInteractionMode('inspect');
       return;
     }
-    onMoveActiveLotToCoordinates(clickedCoordinates);
+
+    if (effectiveInteractionMode === 'move_active_lot') {
+      onMoveActiveLotToCoordinates(clickedCoordinates);
+      setInteractionMode('inspect');
+    }
+  };
+
+  const handlePlaceNewLotAtCenter = (): void => {
+    if (!canAddMoreLots) {
+      return;
+    }
+    onAddLotAtCoordinates(currentCameraCenterRef.current);
+    setInteractionMode('inspect');
   };
 
   const handleRotationSlotChange = (campaignSlotIndex: number, selectedCropId: string): void => {
@@ -304,8 +350,8 @@ export const FieldMap: React.FC<FieldMapProps> = ({
             Mapa Satelital Multicampo ({fieldLots.length}/4 lotes · {totalHectares} ha)
           </h2>
           <p className="text-xs text-slate-500">
-            Hacé clic en el mapa para ubicar lotes; arrastrá las esquinas para escalar o el punto
-            verde para rotar.
+            Navegá libremente por el satélite; usá los botones superiores para crear o reubicar
+            lotes sin clics accidentales.
           </p>
         </div>
 
@@ -322,23 +368,41 @@ export const FieldMap: React.FC<FieldMapProps> = ({
             {showSmapLayer ? 'Capa NASA SMAP: ON' : 'Capa Tipo de Suelo: ON'}
           </button>
 
-          {fieldLots.length < 4 && (
+          {canAddMoreLots && (
             <button
               type="button"
               onClick={() =>
-                setClickActionMode((previousMode) =>
-                  previousMode === 'add_lot' ? 'move_selected_lot' : 'add_lot'
+                setInteractionMode((previousMode) =>
+                  previousMode === 'place_new_lot' ? 'inspect' : 'place_new_lot'
+                )
+              }
+              className={`rounded-lg px-2.5 py-1.5 text-xs font-semibold transition ${
+                effectiveInteractionMode === 'place_new_lot'
+                  ? 'bg-rose-600 text-white shadow-sm'
+                  : 'bg-emerald-600 text-white hover:bg-emerald-700'
+              }`}
+            >
+              {effectiveInteractionMode === 'place_new_lot' ? 'Cancelar Creación' : '+ Nuevo Lote'}
+            </button>
+          )}
+
+          {activeLot && (
+            <button
+              type="button"
+              onClick={() =>
+                setInteractionMode((previousMode) =>
+                  previousMode === 'move_active_lot' ? 'inspect' : 'move_active_lot'
                 )
               }
               className={`rounded-lg px-2.5 py-1.5 text-xs font-medium transition ${
-                effectiveClickMode === 'add_lot'
-                  ? 'bg-emerald-600 text-white'
-                  : 'bg-amber-100 text-amber-900 ring-1 ring-amber-400'
+                effectiveInteractionMode === 'move_active_lot'
+                  ? 'bg-amber-600 text-white shadow-sm'
+                  : 'border border-slate-300 bg-white text-slate-700 hover:bg-slate-50'
               }`}
             >
-              {effectiveClickMode === 'add_lot'
-                ? 'Clic en mapa: + Nuevo Lote'
-                : 'Clic en mapa: Mover Lote Activo'}
+              {effectiveInteractionMode === 'move_active_lot'
+                ? 'Cancelar Reubicación'
+                : 'Reubicar Lote'}
             </button>
           )}
 
@@ -367,7 +431,11 @@ export const FieldMap: React.FC<FieldMapProps> = ({
           <TileLayer url={REFERENCE_LABELS_TILE_URL} />
 
           <MapViewportController targetCenter={viewportCenter} isFullscreen={isFullscreen} />
-          <TerrainClickListener onTerrainClick={handleMapTerrainClick} />
+          <MapEventsBridge
+            isPlacementActive={effectiveInteractionMode !== 'inspect'}
+            onExplicitMapClick={handleExplicitMapClick}
+            currentCameraCenterRef={currentCameraCenterRef}
+          />
 
           {/* Huella nativa del píxel NASA SMAP (9 km x 9 km) cuando la capa SMAP está activa */}
           {showSmapLayer && (
@@ -404,6 +472,9 @@ export const FieldMap: React.FC<FieldMapProps> = ({
                 pathOptions={polygonStyle}
                 eventHandlers={{
                   click: (leafletEvent) => {
+                    if (effectiveInteractionMode !== 'inspect') {
+                      return;
+                    }
                     leafletEvent.originalEvent.stopPropagation();
                     onSelectLot(currentLot.id);
                   },
@@ -496,6 +567,36 @@ export const FieldMap: React.FC<FieldMapProps> = ({
             </>
           )}
         </MapContainer>
+
+        {/* Banner guía activo únicamente cuando el usuario presionó "+ Nuevo Lote" o "Reubicar Lote" */}
+        {effectiveInteractionMode !== 'inspect' && (
+          <div className="absolute top-2 right-2 left-2 z-[1000] flex flex-wrap items-center justify-between gap-2 rounded-lg border border-emerald-400 bg-slate-900/90 px-3 py-2 text-xs text-white shadow-lg backdrop-blur-xs">
+            <span>
+              {effectiveInteractionMode === 'place_new_lot'
+                ? 'Hacé clic sobre la parcela en el mapa para ubicar el nuevo lote.'
+                : `Hacé clic en el mapa para mover "${activeLot?.name ?? 'Lote activo'}".`}
+            </span>
+
+            <div className="flex items-center gap-1.5">
+              {effectiveInteractionMode === 'place_new_lot' && (
+                <button
+                  type="button"
+                  onClick={handlePlaceNewLotAtCenter}
+                  className="rounded bg-emerald-600 px-2 py-1 text-[11px] font-semibold text-white hover:bg-emerald-500"
+                >
+                  Ubicar en el centro
+                </button>
+              )}
+              <button
+                type="button"
+                onClick={() => setInteractionMode('inspect')}
+                className="rounded bg-slate-700 px-2 py-1 text-[11px] font-medium text-slate-200 hover:bg-slate-600"
+              >
+                Cancelar (Esc)
+              </button>
+            </div>
+          </div>
+        )}
 
         {/* Leyenda dinámica superpuesta en el mapa */}
         <div className="pointer-events-none absolute bottom-2 left-2 z-[1000] rounded-lg border border-slate-700/70 bg-slate-900/85 px-2.5 py-2 text-[10px] text-white backdrop-blur-xs">
