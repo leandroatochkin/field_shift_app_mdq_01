@@ -224,3 +224,30 @@ export function computeRotationDegreesFromHandleDrag(
 
   return normalizedDegrees;
 }
+
+/** @brief Tamaño lineal nativo de la grilla EASE-Grid 2.0 de NASA SMAP (9 km = 9,000 m). */
+const SMAP_GRID_SIZE_METERS = 9000;
+
+/**
+ * @brief Calcula los 4 vértices geográficos del píxel nativo de NASA SMAP (9 km x 9 km) centrado en un punto.
+ * @param centerCoordinates Coordenadas de referencia [latitud, longitud] del establecimiento.
+ * @returns Arreglo de 4 vértices [latitud, longitud] que delimitan la celda satelital SMAP.
+ */
+export function computeSmapPixelFootprintCoordinates(
+  centerCoordinates: [number, number]
+): Array<[number, number]> {
+  const [centerLatitude, centerLongitude] = centerCoordinates;
+  const halfCellMeters = SMAP_GRID_SIZE_METERS / 2;
+  const metersPerDegreeLongitude =
+    METERS_PER_DEGREE_LATITUDE * Math.max(0.1, Math.cos((centerLatitude * Math.PI) / 180));
+
+  const deltaLatitude = halfCellMeters / METERS_PER_DEGREE_LATITUDE;
+  const deltaLongitude = halfCellMeters / metersPerDegreeLongitude;
+
+  return [
+    [centerLatitude + deltaLatitude, centerLongitude - deltaLongitude],
+    [centerLatitude + deltaLatitude, centerLongitude + deltaLongitude],
+    [centerLatitude - deltaLatitude, centerLongitude + deltaLongitude],
+    [centerLatitude - deltaLatitude, centerLongitude - deltaLongitude],
+  ];
+}
