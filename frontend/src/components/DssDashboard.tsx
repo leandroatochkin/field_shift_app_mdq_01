@@ -1,6 +1,6 @@
 /**
  * @file DssDashboard.tsx
- * @brief Tablero de soporte a decisiones (DSS) con incertidumbre P10/P50/P90, cobertura mensual y vacíos de información.
+ * @brief Tablero de soporte a decisiones (DSS) organizado en pestañas con incertidumbre P10/P50/P90, cobertura y auditoría.
  */
 
 import React, { useState } from 'react';
@@ -28,6 +28,9 @@ export interface DssDashboardProps {
   evaluations: StrategyEvaluation[];
   fieldLots: FieldLot[];
 }
+
+/** @brief Pestañas principales de inspección dentro del tablero DSS. */
+type DashboardTabKey = 'projections' | 'schedule' | 'audit';
 
 /** @brief Dimensiones biofísicas y económicas seleccionables en el gráfico de abanico. */
 type FanChartMetricKey = 'margin' | 'water' | 'soil';
@@ -142,7 +145,7 @@ function resolveMonthlyCoverBadge(bareSoilFraction: number): {
 }
 
 /**
- * @brief Renderiza la comparativa de estrategias, proyección con bandas de riesgo, suelo desnudo y trade-offs.
+ * @brief Renderiza el tablero DSS con selector persistente de estrategias y vistas organizadas en pestañas.
  * @param props Evaluaciones generadas por el motor y listado de lotes para mostrar asignaciones.
  * @returns Elemento JSX del tablero de decisión.
  */
@@ -150,6 +153,7 @@ export const DssDashboard: React.FC<DssDashboardProps> = ({ evaluations, fieldLo
   const [selectedStrategyId, setSelectedStrategyId] = useState<string>(
     evaluations[1]?.strategyId ?? evaluations[0]?.strategyId ?? ''
   );
+  const [activeTab, setActiveTab] = useState<DashboardTabKey>('projections');
   const [selectedMetric, setSelectedMetric] = useState<FanChartMetricKey>('margin');
 
   const activeEvaluation =
@@ -177,22 +181,49 @@ export const DssDashboard: React.FC<DssDashboardProps> = ({ evaluations, fieldLo
   const formatMetricNumber = (numericValue: number): string =>
     `${activeMetricConfig.unitPrefix}${numericValue.toLocaleString()}${activeMetricConfig.unitSuffix}`;
 
+  const finalYearTrajectoryPoint =
+    activeEvaluation.yearlyTrajectory[activeEvaluation.yearlyTrajectory.length - 1];
+  const finalYearActiveBand = finalYearTrajectoryPoint
+    ? extractBandForMetric(finalYearTrajectoryPoint, selectedMetric)
+    : { p10: 0, p50: 0, p90: 0 };
+
   const highBareSoilMonthsCount = activeEvaluation.monthlyBareSoilRisk.filter(
     (bareFraction) => bareFraction >= 0.7
   ).length;
 
+  const chemistryAlertsCount = activeEvaluation.soilChemistryAlerts.length;
+
+  const tabDefinitions: Array<{
+    key: DashboardTabKey;
+    label: string;
+    badgeCount?: number;
+  }> = [
+    {
+      key: 'projections',
+      label: 'Proyección y Riesgo (P10–P90)',
+    },
+    {
+      key: 'schedule',
+      label: 'Planificación y Cobertura',
+      badgeCount: highBareSoilMonthsCount >= 5 ? highBareSoilMonthsCount : undefined,
+    },
+    {
+      key: 'audit',
+      label: 'Auditoría y Trade-Offs',
+      badgeCount: chemistryAlertsCount > 0 ? chemistryAlertsCount : undefined,
+    },
+  ];
+
   return (
     <section className="space-y-4">
-      {/* Alerta honesta de resolución satelital */}
+      {/* Alertas superiores persistentes: escala espacial y química edáfica local */}
       {activeEvaluation.spatialUncertaintyWarning && (
         <div className="rounded-lg border border-amber-300 bg-amber-50 p-3 text-xs text-amber-900">
           <strong>Nota de Incertidumbre Espacial:</strong>{' '}
           {activeEvaluation.spatialUncertaintyWarning}
         </div>
       )}
-      
 
-      {/* Alertas agronómicas derivadas de análisis de suelo local (Fósforo / pH) */}
       {activeEvaluation.soilChemistryAlerts.length > 0 && (
         <div className="rounded-lg border border-rose-300 bg-rose-50 p-3 text-xs text-rose-900">
           <strong className="block font-semibold">
@@ -206,7 +237,7 @@ export const DssDashboard: React.FC<DssDashboardProps> = ({ evaluations, fieldLo
         </div>
       )}
 
-      {/* Tarjetas comparativas de las 3 estrategias */}
+      {/* Tarjetas comparativas persistentes de las 3 estrategias */}
       <div className="grid grid-cols-1 gap-3 md:grid-cols-3">
         {evaluations.map((strategyEval) => {
           const isActive = strategyEval.strategyId === activeEvaluation.strategyId;
@@ -218,9 +249,9 @@ export const DssDashboard: React.FC<DssDashboardProps> = ({ evaluations, fieldLo
               key={strategyEval.strategyId}
               type="button"
               onClick={() => setSelectedStrategyId(strategyEval.strategyId)}
-              className={`flex flex-col justify-between rounded-xl border p-4 text-left transition ${
+              className={`flex flex-col justify-between rounded-xl border p-3.5 text-left transition ${
                 isActive
-                  ? 'border-emerald-600 bg-emerald-50/60 ring-2 ring-emerald-500'
+                  ? 'border-emerald-600 bg-emerald-50/70 ring-2 ring-emerald-500'
                   : 'border-slate-200 bg-white hover:border-slate-300'
               }`}
             >
@@ -231,14 +262,16 @@ export const DssDashboard: React.FC<DssDashboardProps> = ({ evaluations, fieldLo
                   </span>
                   {isActive && (
                     <span className="rounded-full bg-emerald-600 px-2 py-0.5 text-[10px] font-medium text-white">
-                      En inspección
+                      Activa
                     </span>
                   )}
                 </div>
                 <h3 className="mt-1 text-sm font-bold text-slate-800">
                   {strategyEval.strategyName}
                 </h3>
-                <p className="mt-1 text-xs text-slate-600">{strategyEval.description}</p>
+                <p className="mt-1 line-clamp-2 text-xs text-slate-600">
+                  {strategyEval.description}
+                </p>
               </div>
 
               {finalYearSnapshot && (
@@ -269,195 +302,273 @@ export const DssDashboard: React.FC<DssDashboardProps> = ({ evaluations, fieldLo
         })}
       </div>
 
-      {/* Gráfico de Abanico Multi-Métrica (Fan Chart P10-P50-P90) */}
-      <div className="rounded-xl border border-slate-200 bg-white p-4 shadow-sm">
-        <div className="mb-3 flex flex-wrap items-start justify-between gap-2">
-          <div>
-            <h3 className="text-sm font-semibold text-slate-800">{activeMetricConfig.title}</h3>
-            <p className="text-xs text-slate-500">{activeMetricConfig.subtitle}</p>
-          </div>
+      {/* Barra de navegación por pestañas */}
+      <div
+        role="tablist"
+        aria-label="Secciones de análisis de la estrategia"
+        className="flex flex-wrap gap-1.5 rounded-xl border border-slate-200 bg-slate-200/70 p-1.5"
+      >
+        {tabDefinitions.map((tabItem) => {
+          const isTabSelected = activeTab === tabItem.key;
 
-          <div className="flex rounded-lg bg-slate-100 p-1">
-            {(Object.keys(METRIC_VISUAL_CONFIGS) as FanChartMetricKey[]).map((metricKey) => {
-              const isMetricSelected = metricKey === selectedMetric;
-              return (
-                <button
-                  key={metricKey}
-                  type="button"
-                  onClick={() => setSelectedMetric(metricKey)}
-                  className={`rounded-md px-2.5 py-1 text-xs font-medium transition ${
-                    isMetricSelected
-                      ? 'bg-white text-slate-900 shadow-sm'
-                      : 'text-slate-600 hover:text-slate-900'
+          return (
+            <button
+              key={tabItem.key}
+              type="button"
+              role="tab"
+              aria-selected={isTabSelected}
+              onClick={() => setActiveTab(tabItem.key)}
+              className={`flex flex-1 items-center justify-center gap-1.5 rounded-lg px-3 py-2 text-xs font-semibold transition ${
+                isTabSelected
+                  ? 'bg-white text-slate-900 shadow-sm'
+                  : 'text-slate-600 hover:bg-white/50 hover:text-slate-900'
+              }`}
+            >
+              <span>{tabItem.label}</span>
+              {typeof tabItem.badgeCount === 'number' && (
+                <span
+                  className={`rounded-full px-1.5 py-0.5 font-mono text-[10px] ${
+                    isTabSelected
+                      ? 'bg-rose-100 text-rose-800'
+                      : 'bg-rose-600 text-white'
                   }`}
                 >
-                  {METRIC_VISUAL_CONFIGS[metricKey].label}
-                </button>
-              );
-            })}
-          </div>
-        </div>
-
-        <div className="h-64 w-full">
-          <ResponsiveContainer width="100%" height="100%">
-            <ComposedChart data={fanChartSeries}>
-              <CartesianGrid strokeDasharray="3 3" stroke="#e2e8f0" />
-              <XAxis dataKey="campaignLabel" tick={{ fontSize: 12 }} />
-              <YAxis tick={{ fontSize: 12 }} />
-              <Tooltip
-                formatter={(metricValue) =>
-                  Array.isArray(metricValue)
-                    ? `${formatMetricNumber(metricValue[0])} – ${formatMetricNumber(metricValue[1])}`
-                    : metricValue == null
-                      ? ''
-                      : formatMetricNumber(Number(metricValue))
-                }
-              />
-              <Area
-                type="monotone"
-                dataKey="uncertaintySpread"
-                fill={activeMetricConfig.bandFillHex}
-                fillOpacity={0.2}
-                stroke="none"
-                name="Rango Climático P10–P90"
-              />
-              <Line
-                type="monotone"
-                dataKey="p50Value"
-                stroke={activeMetricConfig.primaryStrokeHex}
-                strokeWidth={3}
-                name="Mediana Esperada (P50)"
-              />
-              <Line
-                type="monotone"
-                dataKey="p10Value"
-                stroke="#d97706"
-                strokeDasharray="4 4"
-                strokeWidth={2}
-                name="Escenario Adverso (P10)"
-              />
-            </ComposedChart>
-          </ResponsiveContainer>
-        </div>
-      </div>
-
-      {/* Calendario Mensual de Cobertura Vegetal y Ventanas de Suelo Desnudo */}
-      <div className="rounded-xl border border-slate-200 bg-white p-4 shadow-sm">
-        <div className="mb-2.5 flex flex-wrap items-center justify-between gap-2">
-          <div>
-            <h4 className="text-xs font-bold uppercase tracking-wider text-slate-800">
-              Ventanas Estacionales de Cobertura y Suelo Desnudo (Ene – Dic)
-            </h4>
-            <p className="text-xs text-slate-500">
-              Identifica meses críticos donde el lote queda expuesto a erosión y pérdida de humedad
-              (patrón NDVI bajo).
-            </p>
-          </div>
-          <span
-            className={`rounded-full px-2.5 py-0.5 font-mono text-[11px] font-semibold ${
-              highBareSoilMonthsCount >= 5
-                ? 'bg-rose-100 text-rose-800'
-                : 'bg-emerald-100 text-emerald-800'
-            }`}
-          >
-            {highBareSoilMonthsCount} meses críticos descubiertos
-          </span>
-        </div>
-
-        <div className="grid grid-cols-4 gap-1.5 sm:grid-cols-6 md:grid-cols-12">
-          {activeEvaluation.monthlyBareSoilRisk.map((bareSoilFraction, monthIndex) => {
-            const coverPercentage = Math.round((1 - bareSoilFraction) * 100);
-            const badgeStyle = resolveMonthlyCoverBadge(bareSoilFraction);
-
-            return (
-              <div
-                key={CALENDAR_MONTH_LABELS[monthIndex]}
-                className={`flex flex-col items-center rounded-lg border px-1.5 py-2 text-center ${badgeStyle.containerClass}`}
-              >
-                <span className="text-[11px] font-bold">{CALENDAR_MONTH_LABELS[monthIndex]}</span>
-                <span className="mt-0.5 font-mono text-xs font-semibold">{coverPercentage}%</span>
-                <span className="text-[9px] uppercase tracking-tight opacity-85">
-                  {badgeStyle.statusText}
+                  {tabItem.badgeCount}
                 </span>
-              </div>
-            );
-          })}
-        </div>
+              )}
+            </button>
+          );
+        })}
       </div>
 
-      {/* Auditoría de Trade-offs: Ventajas, Desventajas y Vacíos de Información */}
-      <div className="grid grid-cols-1 gap-3 md:grid-cols-3">
-        <div className="rounded-xl border border-emerald-200 bg-emerald-50/40 p-4">
-          <h4 className="text-xs font-bold uppercase tracking-wider text-emerald-800">
-            Ventajas y Resiliencia
-          </h4>
-          <ul className="mt-2 list-disc space-y-1.5 pl-4 text-xs text-slate-700">
-            {activeEvaluation.pros.map((proItem, proIndex) => (
-              <li key={proIndex}>{proItem}</li>
-            ))}
-          </ul>
-        </div>
+      {/* Contenido de Pestaña 1: Proyección Multi-Métrica y Bandas P10/P50/P90 */}
+      {activeTab === 'projections' && (
+        <div className="rounded-xl border border-slate-200 bg-white p-4 shadow-sm">
+          <div className="mb-3 flex flex-wrap items-start justify-between gap-2">
+            <div>
+              <h3 className="text-sm font-semibold text-slate-800">{activeMetricConfig.title}</h3>
+              <p className="text-xs text-slate-500">{activeMetricConfig.subtitle}</p>
+            </div>
 
-        <div className="rounded-xl border border-rose-200 bg-rose-50/40 p-4">
-          <h4 className="text-xs font-bold uppercase tracking-wider text-rose-800">
-            Desventajas y Riesgos
-          </h4>
-          <ul className="mt-2 list-disc space-y-1.5 pl-4 text-xs text-slate-700">
-            {activeEvaluation.cons.map((conItem, conIndex) => (
-              <li key={conIndex}>{conItem}</li>
-            ))}
-          </ul>
-        </div>
-
-        <div className="rounded-xl border border-indigo-200 bg-indigo-50/40 p-4">
-          <h4 className="text-xs font-bold uppercase tracking-wider text-indigo-900">
-            Vacíos de Información Satelital
-          </h4>
-          <ul className="mt-2 list-disc space-y-1.5 pl-4 text-xs text-slate-700">
-            {activeEvaluation.informationGaps.map((gapItem, gapIndex) => (
-              <li key={gapIndex}>{gapItem}</li>
-            ))}
-          </ul>
-        </div>
-      </div>
-
-      {/* Asignación de cultivos por lote */}
-      <div className="rounded-xl border border-slate-200 bg-white p-4 shadow-sm">
-        <h4 className="mb-2 text-xs font-bold uppercase tracking-wider text-slate-700">
-          Secuencia Recomendada por Lote (4 Campañas)
-        </h4>
-        <div className="overflow-x-auto">
-          <table className="w-full text-left text-xs">
-            <thead>
-              <tr className="border-b border-slate-200 text-slate-500">
-                <th className="py-2">Lote</th>
-                <th className="py-2">Año 1</th>
-                <th className="py-2">Año 2</th>
-                <th className="py-2">Año 3</th>
-                <th className="py-2">Año 4</th>
-              </tr>
-            </thead>
-            <tbody>
-              {fieldLots.map((currentLot) => {
-                const cropSequence = activeEvaluation.lotAssignments[currentLot.id] ?? [];
-
+            <div className="flex rounded-lg bg-slate-100 p-1">
+              {(Object.keys(METRIC_VISUAL_CONFIGS) as FanChartMetricKey[]).map((metricKey) => {
+                const isMetricSelected = metricKey === selectedMetric;
                 return (
-                  <tr key={currentLot.id} className="border-b border-slate-100">
-                    <td className="py-2 font-medium text-slate-800">{currentLot.name}</td>
-                    {cropSequence.map((cropId, campaignIndex) => (
-                      <td key={campaignIndex} className="py-2 text-slate-600">
-                        {CROPS[cropId]?.name ?? cropId}
-                      </td>
-                    ))}
-                  </tr>
+                  <button
+                    key={metricKey}
+                    type="button"
+                    onClick={() => setSelectedMetric(metricKey)}
+                    className={`rounded-md px-2.5 py-1 text-xs font-medium transition ${
+                      isMetricSelected
+                        ? 'bg-white text-slate-900 shadow-sm'
+                        : 'text-slate-600 hover:text-slate-900'
+                    }`}
+                  >
+                    {METRIC_VISUAL_CONFIGS[metricKey].label}
+                  </button>
                 );
               })}
-            </tbody>
-          </table>
-        </div>
-      </div>
+            </div>
+          </div>
 
-      {/* Recordatorio de diseño centrado en el agricultor */}
+          {/* Resumen rápido de percentiles al horizonte de 4 años */}
+          <div className="mb-4 grid grid-cols-3 gap-2 rounded-lg bg-slate-50 p-2.5 text-center">
+            <div className="rounded border border-amber-200/80 bg-white px-2 py-1.5">
+              <span className="block text-[10px] font-medium uppercase text-amber-700">
+                Piso Adverso Año 4 (P10)
+              </span>
+              <strong className="font-mono text-xs text-slate-900">
+                {formatMetricNumber(finalYearActiveBand.p10)}
+              </strong>
+            </div>
+            <div className="rounded border border-emerald-200/80 bg-white px-2 py-1.5">
+              <span className="block text-[10px] font-medium uppercase text-emerald-700">
+                Mediana Año 4 (P50)
+              </span>
+              <strong className="font-mono text-xs text-slate-900">
+                {formatMetricNumber(finalYearActiveBand.p50)}
+              </strong>
+            </div>
+            <div className="rounded border border-sky-200/80 bg-white px-2 py-1.5">
+              <span className="block text-[10px] font-medium uppercase text-sky-700">
+                Techo Favorable Año 4 (P90)
+              </span>
+              <strong className="font-mono text-xs text-slate-900">
+                {formatMetricNumber(finalYearActiveBand.p90)}
+              </strong>
+            </div>
+          </div>
+
+          <div className="h-64 w-full">
+            <ResponsiveContainer width="100%" height="100%">
+              <ComposedChart data={fanChartSeries}>
+                <CartesianGrid strokeDasharray="3 3" stroke="#e2e8f0" />
+                <XAxis dataKey="campaignLabel" tick={{ fontSize: 12 }} />
+                <YAxis tick={{ fontSize: 12 }} />
+                <Tooltip
+                  formatter={(metricValue) =>
+                    Array.isArray(metricValue)
+                      ? `${formatMetricNumber(Number(metricValue[0]))} – ${formatMetricNumber(Number(metricValue[1]))}`
+                      : metricValue == null
+                        ? ''
+                        : formatMetricNumber(Number(metricValue))
+                  }
+                />
+                <Area
+                  type="monotone"
+                  dataKey="uncertaintySpread"
+                  fill={activeMetricConfig.bandFillHex}
+                  fillOpacity={0.2}
+                  stroke="none"
+                  name="Rango Climático P10–P90"
+                />
+                <Line
+                  type="monotone"
+                  dataKey="p50Value"
+                  stroke={activeMetricConfig.primaryStrokeHex}
+                  strokeWidth={3}
+                  name="Mediana Esperada (P50)"
+                />
+                <Line
+                  type="monotone"
+                  dataKey="p10Value"
+                  stroke="#d97706"
+                  strokeDasharray="4 4"
+                  strokeWidth={2}
+                  name="Escenario Adverso (P10)"
+                />
+              </ComposedChart>
+            </ResponsiveContainer>
+          </div>
+        </div>
+      )}
+
+      {/* Contenido de Pestaña 2: Secuencia de Cultivos y Calendario de Suelo Desnudo */}
+      {activeTab === 'schedule' && (
+        <div className="space-y-4">
+          <div className="rounded-xl border border-slate-200 bg-white p-4 shadow-sm">
+            <h4 className="mb-2 text-xs font-bold uppercase tracking-wider text-slate-700">
+              Secuencia Recomendada por Lote (4 Campañas)
+            </h4>
+            <div className="overflow-x-auto">
+              <table className="w-full text-left text-xs">
+                <thead>
+                  <tr className="border-b border-slate-200 text-slate-500">
+                    <th className="py-2">Lote</th>
+                    <th className="py-2">Año 1</th>
+                    <th className="py-2">Año 2</th>
+                    <th className="py-2">Año 3</th>
+                    <th className="py-2">Año 4</th>
+                  </tr>
+                </thead>
+                <tbody>
+                  {fieldLots.map((currentLot) => {
+                    const cropSequence = activeEvaluation.lotAssignments[currentLot.id] ?? [];
+
+                    return (
+                      <tr key={currentLot.id} className="border-b border-slate-100">
+                        <td className="py-2 font-medium text-slate-800">{currentLot.name}</td>
+                        {cropSequence.map((cropId, campaignIndex) => (
+                          <td key={campaignIndex} className="py-2 text-slate-600">
+                            {CROPS[cropId]?.name ?? cropId}
+                          </td>
+                        ))}
+                      </tr>
+                    );
+                  })}
+                </tbody>
+              </table>
+            </div>
+          </div>
+
+          <div className="rounded-xl border border-slate-200 bg-white p-4 shadow-sm">
+            <div className="mb-2.5 flex flex-wrap items-center justify-between gap-2">
+              <div>
+                <h4 className="text-xs font-bold uppercase tracking-wider text-slate-800">
+                  Ventanas Estacionales de Cobertura y Suelo Desnudo (Ene – Dic)
+                </h4>
+                <p className="text-xs text-slate-500">
+                  Identifica meses críticos donde el lote queda expuesto a erosión y pérdida de
+                  humedad (patrón NDVI bajo).
+                </p>
+              </div>
+              <span
+                className={`rounded-full px-2.5 py-0.5 font-mono text-[11px] font-semibold ${
+                  highBareSoilMonthsCount >= 5
+                    ? 'bg-rose-100 text-rose-800'
+                    : 'bg-emerald-100 text-emerald-800'
+                }`}
+              >
+                {highBareSoilMonthsCount} meses críticos descubiertos
+              </span>
+            </div>
+
+            <div className="grid grid-cols-4 gap-1.5 sm:grid-cols-6 md:grid-cols-12">
+              {activeEvaluation.monthlyBareSoilRisk.map((bareSoilFraction, monthIndex) => {
+                const coverPercentage = Math.round((1 - bareSoilFraction) * 100);
+                const badgeStyle = resolveMonthlyCoverBadge(bareSoilFraction);
+
+                return (
+                  <div
+                    key={CALENDAR_MONTH_LABELS[monthIndex]}
+                    className={`flex flex-col items-center rounded-lg border px-1.5 py-2 text-center ${badgeStyle.containerClass}`}
+                  >
+                    <span className="text-[11px] font-bold">
+                      {CALENDAR_MONTH_LABELS[monthIndex]}
+                    </span>
+                    <span className="mt-0.5 font-mono text-xs font-semibold">
+                      {coverPercentage}%
+                    </span>
+                    <span className="text-[9px] uppercase tracking-tight opacity-85">
+                      {badgeStyle.statusText}
+                    </span>
+                  </div>
+                );
+              })}
+            </div>
+          </div>
+        </div>
+      )}
+
+      {/* Contenido de Pestaña 3: Trade-Offs y Vacíos de Información Satelital */}
+      {activeTab === 'audit' && (
+        <div className="grid grid-cols-1 gap-3 md:grid-cols-3">
+          <div className="rounded-xl border border-emerald-200 bg-emerald-50/40 p-4">
+            <h4 className="text-xs font-bold uppercase tracking-wider text-emerald-800">
+              Ventajas y Resiliencia
+            </h4>
+            <ul className="mt-2 list-disc space-y-1.5 pl-4 text-xs text-slate-700">
+              {activeEvaluation.pros.map((proItem, proIndex) => (
+                <li key={proIndex}>{proItem}</li>
+              ))}
+            </ul>
+          </div>
+
+          <div className="rounded-xl border border-rose-200 bg-rose-50/40 p-4">
+            <h4 className="text-xs font-bold uppercase tracking-wider text-rose-800">
+              Desventajas y Riesgos
+            </h4>
+            <ul className="mt-2 list-disc space-y-1.5 pl-4 text-xs text-slate-700">
+              {activeEvaluation.cons.map((conItem, conIndex) => (
+                <li key={conIndex}>{conItem}</li>
+              ))}
+            </ul>
+          </div>
+
+          <div className="rounded-xl border border-indigo-200 bg-indigo-50/40 p-4">
+            <h4 className="text-xs font-bold uppercase tracking-wider text-indigo-900">
+              Vacíos de Información Satelital
+            </h4>
+            <ul className="mt-2 list-disc space-y-1.5 pl-4 text-xs text-slate-700">
+              {activeEvaluation.informationGaps.map((gapItem, gapIndex) => (
+                <li key={gapIndex}>{gapItem}</li>
+              ))}
+            </ul>
+          </div>
+        </div>
+      )}
+
+      {/* Recordatorio persistente de diseño centrado en el agricultor */}
       <div className="rounded-lg border border-slate-300 bg-slate-50 px-4 py-2.5 text-[11px] text-slate-600">
         <strong>Herramienta de apoyo a la decisión:</strong> Estas proyecciones sintetizan datos
         satelitales de la NASA y coeficientes agronómicos regionales para explorar escenarios.{' '}
