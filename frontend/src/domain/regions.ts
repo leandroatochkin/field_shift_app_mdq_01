@@ -1,100 +1,90 @@
 /**
  * @file regions.ts
- * @brief Escenarios regionales preconfigurados con coordenadas reales y perfiles edáficos típicos.
+ * @brief Contrasting agro-climatic preset regions for rapid multi-field scenario demonstrations.
  */
 
-import { type FieldLot } from './types';
+import { type AgriculturalRegion } from './types';
 
-/**
- * @brief Define un establecimiento modelo asociado a coordenadas geográficas reales.
- */
-export interface AgriculturalRegionPreset {
-  id: string;
-  name: string;
-  climateSummary: string;
-  coordinates: [number, number];
-  defaultLots: FieldLot[];
-}
-
-/**
- * @brief Regiones agrícolas disponibles para demostración rápida y consulta NASA POWER.
- */
-export const AGRICULTURAL_REGIONS: AgriculturalRegionPreset[] = [
+/** @brief Preset regions with representative parcel configurations and initial SMAP moisture levels. */
+export const AGRICULTURAL_REGIONS: AgriculturalRegion[] = [
   {
-    id: 'southeast_pampas',
-    name: 'Sudeste Bonaerense (Balcarce / Mar del Plata)',
-    climateSummary: 'Subhúmedo · Loma arenosa + bajo franco profundo',
-    coordinates: [-37.85, -58.25],
+    id: 'subhumid_southeast',
+    name: 'Southeast Pampas (Balcarce / Mar del Plata)',
+    coordinates: [-37.84, -58.25],
     defaultLots: [
       {
-        id: 'lot-se-ridge',
-        name: 'Lote 1 - Loma Norte',
+        id: 'lot-1',
+        name: 'North Ridge',
         areaHa: 65,
         soilType: 'sandy',
         initialMoistureMm: 68,
         currentRotation: ['soybean', 'soybean', 'corn'],
-        coordinates: [-37.85, -58.25],
+        coordinates: [-37.835, -58.255],
+        rotationDeg: 15,
       },
       {
-        id: 'lot-se-valley',
-        name: 'Lote 2 - Bajo Sur',
+        id: 'lot-2',
+        name: 'South Lowland',
         areaHa: 80,
         soilType: 'loam',
-        initialMoistureMm: 118,
-        currentRotation: ['corn', 'soybean', 'corn'],
-        coordinates: [-37.86, -58.24],
+        initialMoistureMm: 112,
+        currentRotation: ['soybean', 'corn', 'soybean'],
+        coordinates: [-37.846, -58.242],
+        rotationDeg: 0,
       },
     ],
   },
   {
-    id: 'core_pampas',
-    name: 'Zona Núcleo (Pergamino, Buenos Aires)',
-    climateSummary: 'Templado húmedo · Alta presión de monocultivo estival',
+    id: 'humid_core',
+    name: 'Humid Core Zone (Pergamino)',
     coordinates: [-33.89, -60.57],
     defaultLots: [
       {
-        id: 'lot-core-east',
-        name: 'Lote 1 - Cuartel Este',
+        id: 'lot-core-1',
+        name: 'West Parcel',
         areaHa: 110,
         soilType: 'loam',
         initialMoistureMm: 125,
         currentRotation: ['soybean', 'soybean', 'soybean'],
-        coordinates: [-33.89, -60.57],
+        coordinates: [-33.885, -60.578],
+        rotationDeg: 0,
       },
       {
-        id: 'lot-core-west',
-        name: 'Lote 2 - Cuartel Degradado',
-        areaHa: 75,
-        soilType: 'degraded',
-        initialMoistureMm: 82,
-        currentRotation: ['soybean', 'corn', 'soybean'],
-        coordinates: [-33.9, -60.58],
+        id: 'lot-core-2',
+        name: 'East Parcel',
+        areaHa: 95,
+        soilType: 'clay',
+        initialMoistureMm: 130,
+        currentRotation: ['corn', 'soybean', 'soybean'],
+        coordinates: [-33.895, -60.562],
+        rotationDeg: 25,
       },
     ],
   },
   {
-    id: 'semiarid_pampas',
-    name: 'Región Semiárida (Anguil, La Pampa)',
-    climateSummary: 'Déficit hídrico frecuente · Suelos arenosos vulnerables',
-    coordinates: [-36.53, -64.01],
+    id: 'semiarid_west',
+    name: 'Semiarid Region (Anguil, La Pampa)',
+    coordinates: [-36.53, -63.98],
     defaultLots: [
       {
-        id: 'lot-semi-north',
-        name: 'Lote 1 - Médano Alto',
+        id: 'lot-semi-1',
+        name: 'High Dune',
         areaHa: 140,
         soilType: 'sandy',
-        initialMoistureMm: 48,
-        currentRotation: ['corn', 'soybean', 'sunflower'],
-        coordinates: [-36.53, -64.01],
+        initialMoistureMm: 54,
+        currentRotation: ['sunflower', 'soybean', 'sunflower'],
+        coordinates: [-36.525, -63.988],
+        rotationDeg: 10,
       },
       {
-        id: 'lot-semi-south',
-        name: 'Lote 2 - Planicie',
-        areaHa: 120,
-        soilType: 'sandy',
+        id: 'lot-semi-2',
+        name: 'Caldenal Plain',
+        areaHa: 160,
+        soilType: 'degraded',
         initialMoistureMm: 62,
-        currentRotation: ['soybean', 'soybean', 'corn'],
-        coordinates: [-36.54, -64.02],
+        currentRotation: ['soybean', 'sorghum', 'soybean'],
+        coordinates: [-36.538, -63.972],
+        rotationDeg: 0,
       },
     ],
   },

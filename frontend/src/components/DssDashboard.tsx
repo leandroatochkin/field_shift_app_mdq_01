@@ -1,6 +1,6 @@
 /**
  * @file DssDashboard.tsx
- * @brief Tablero de soporte a decisiones (DSS) en pestañas con guardado de escenarios y exportación de hoja de ruta.
+ * @brief Tabbed Decision Support System (DSS) dashboard with scenario saving, roadmap export, and uncertainty bands.
  */
 
 import React, { useState } from 'react';
@@ -28,7 +28,7 @@ import {
 } from '../domain/types';
 
 /**
- * @brief Propiedades del componente DssDashboard.
+ * @brief Props for DssDashboard.
  */
 export interface DssDashboardProps {
   evaluations: StrategyEvaluation[];
@@ -41,30 +41,30 @@ export interface DssDashboardProps {
   onSaveSimulation?: (customTitle: string, chosenStrategyId: string) => Promise<void>;
 }
 
-/** @brief Pestañas principales de inspección dentro del tablero DSS. */
+/** @brief Primary inspection tabs inside the DSS dashboard. */
 type DashboardTabKey = 'projections' | 'schedule' | 'audit';
 
-/** @brief Dimensiones biofísicas y económicas seleccionables en el gráfico de abanico. */
+/** @brief Biophysical and economic dimensions selectable in the fan chart. */
 type FanChartMetricKey = 'margin' | 'water' | 'soil';
 
-/** @brief Abreviaturas de los 12 meses calendario para el mapa de cobertura vegetal. */
+/** @brief 12 calendar month abbreviations for the living cover strip. */
 const CALENDAR_MONTH_LABELS: string[] = [
-  'Ene',
+  'Jan',
   'Feb',
   'Mar',
-  'Abr',
+  'Apr',
   'May',
   'Jun',
   'Jul',
-  'Ago',
+  'Aug',
   'Sep',
   'Oct',
   'Nov',
-  'Dic',
+  'Dec',
 ];
 
 /**
- * @brief Configuración visual y de unidades para cada métrica proyectada.
+ * @brief Visual configuration and unit metadata for each projected dimension.
  */
 interface MetricVisualConfig {
   label: string;
@@ -76,33 +76,33 @@ interface MetricVisualConfig {
   bandFillHex: string;
 }
 
-/** @brief Diccionario de estilos y etiquetas por métrica del tablero DSS. */
+/** @brief Dictionary of chart styles and titles per DSS metric. */
 const METRIC_VISUAL_CONFIGS: Record<FanChartMetricKey, MetricVisualConfig> = {
   margin: {
-    label: 'Margen Bruto (USD)',
-    title: 'Proyección Económica Multicampo con Banda de Riesgo (P10 – P90)',
+    label: 'Gross Margin (USD)',
+    title: 'Multi-Field Economic Projection with Risk Band (P10 – P90)',
     subtitle:
-      'Dispersión del margen bruto total del establecimiento entre años secos (P10) y húmedos (P90).',
+      'Total farm gross margin spread between dry downside years (P10) and wet upside years (P90).',
     unitPrefix: 'USD ',
     unitSuffix: '',
     primaryStrokeHex: '#047857',
     bandFillHex: '#10b981',
   },
   water: {
-    label: 'Balance Hídrico (mm)',
-    title: 'Evolución de Reserva Hídrica Residual en el Perfil (P10 – P90)',
+    label: 'Water Balance (mm)',
+    title: 'Residual Profile Soil Moisture Trajectory (P10 – P90)',
     subtitle:
-      'Agua útil remanente ponderada por superficie tras cubrir la evapotranspiración del cultivo.',
+      'Area-weighted remaining root-zone water after meeting crop evapotranspiration demand.',
     unitPrefix: '',
     unitSuffix: ' mm',
     primaryStrokeHex: '#0369a1',
     bandFillHex: '#0ea5e9',
   },
   soil: {
-    label: 'Salud de Suelo (pts)',
-    title: 'Trayectoria Estructural de Carbono y Nitrógeno (P10 – P90)',
+    label: 'Soil Health (pts)',
+    title: 'Structural Carbon & Nitrogen Trajectory (P10 – P90)',
     subtitle:
-      'Variación acumulada por aporte de rastrojo protector y fijación biológica de nitrógeno.',
+      'Cumulative soil health delta driven by protective crop residue and biological nitrogen fixation.',
     unitPrefix: '',
     unitSuffix: ' pts',
     primaryStrokeHex: '#b45309',
@@ -111,10 +111,10 @@ const METRIC_VISUAL_CONFIGS: Record<FanChartMetricKey, MetricVisualConfig> = {
 };
 
 /**
- * @brief Extrae la banda de incertidumbre correspondiente a la métrica seleccionada en una campaña.
- * @param trajectoryPoint Punto anual de trayectoria de una estrategia.
- * @param metricKey Clave de la métrica activa ('margin', 'water' o 'soil').
- * @returns Banda de percentiles P10, P50 y P90 de esa dimensión.
+ * @brief Extracts the uncertainty band corresponding to the active metric in a given year.
+ * @param trajectoryPoint Yearly trajectory entry for a strategy.
+ * @param metricKey Active metric key ('margin', 'water', or 'soil').
+ * @returns P10, P50, and P90 uncertainty band for that dimension.
  */
 function extractBandForMetric(
   trajectoryPoint: StrategyEvaluation['yearlyTrajectory'][number],
@@ -130,9 +130,9 @@ function extractBandForMetric(
 }
 
 /**
- * @brief Determina el estilo visual y etiqueta de riesgo para un mes según su fracción de suelo desnudo.
- * @param bareSoilFraction Proporción de superficie sin cobertura viva (0.0 a 1.0).
- * @returns Clases CSS de color y etiqueta descriptiva corta.
+ * @brief Determines badge styling and status label for a month based on bare soil fraction.
+ * @param bareSoilFraction Ratio of uncovered farm area (0.0 to 1.0).
+ * @returns CSS classes and concise status label.
  */
 function resolveMonthlyCoverBadge(bareSoilFraction: number): {
   containerClass: string;
@@ -141,30 +141,30 @@ function resolveMonthlyCoverBadge(bareSoilFraction: number): {
   if (bareSoilFraction >= 0.7) {
     return {
       containerClass: 'border-rose-300 bg-rose-100/80 text-rose-900',
-      statusText: 'Desnudo',
+      statusText: 'Bare',
     };
   }
   if (bareSoilFraction >= 0.35) {
     return {
       containerClass: 'border-amber-300 bg-amber-100/80 text-amber-900',
-      statusText: 'Parcial',
+      statusText: 'Partial',
     };
   }
   return {
     containerClass: 'border-emerald-300 bg-emerald-100/80 text-emerald-900',
-    statusText: 'Cubierto',
+    statusText: 'Covered',
   };
 }
 
 /**
- * @brief Renderiza un esqueleto animado mientras se descargan los datos iniciales de NASA POWER.
- * @returns Elemento JSX con marcadores de posición que evitan saltos visuales en pantalla.
+ * @brief Renders an animated skeleton placeholder while initial NASA POWER data is loading.
+ * @returns JSX skeleton layout preventing visual layout shifts.
  */
 const DashboardSkeletonLoader: React.FC = () => {
   const placeholderSlots = [1, 2, 3];
 
   return (
-    <section aria-busy="true" aria-label="Cargando análisis climático" className="space-y-4">
+    <section aria-busy="true" aria-label="Loading climate analysis" className="space-y-4">
       <div className="grid grid-cols-1 gap-3 md:grid-cols-3">
         {placeholderSlots.map((slotNumber) => (
           <div
@@ -186,11 +186,11 @@ const DashboardSkeletonLoader: React.FC = () => {
       <div className="flex h-80 flex-col items-center justify-center rounded-xl border border-slate-200 bg-white p-6 text-center shadow-sm">
         <div className="h-8 w-8 animate-spin rounded-full border-4 border-slate-200 border-t-emerald-600" />
         <p className="mt-3 text-sm font-semibold text-slate-800">
-          Consultando series climáticas de NASA POWER...
+          Querying NASA POWER historical climate series...
         </p>
         <p className="mt-1 max-w-md text-xs text-slate-500">
-          Descargando 15 años de precipitación, estrés térmico y humedad radicular para simular las
-          rotaciones.
+          Fetching 15 years of precipitation, heat stress, and root-zone soil moisture to simulate
+          candidate rotations.
         </p>
       </div>
     </section>
@@ -198,16 +198,16 @@ const DashboardSkeletonLoader: React.FC = () => {
 };
 
 /**
- * @brief Renderiza el tablero DSS con guardado de escenarios, exportación de hoja de ruta y pestañas.
- * @param props Evaluaciones del motor, listado de lotes, estado de carga y callbacks de persistencia.
- * @returns Elemento JSX del tablero de decisión.
+ * @brief Renders the tabbed DSS dashboard with scenario persistence, roadmap export, and risk projections.
+ * @param props Strategy evaluations, parcel portfolio, loading indicator, and persistence callbacks.
+ * @returns JSX element of the decision dashboard.
  */
 export const DssDashboard: React.FC<DssDashboardProps> = ({
   evaluations,
   fieldLots,
   isLoading = false,
   defaultStrategyId,
-  regionName = 'Establecimiento Agrícola',
+  regionName = 'Custom Farm Portfolio',
   climatePerturbation = { precipitationDeltaPercent: 0, temperatureDeltaCelsius: 0 },
   priorities = { waterStability: 0.4, soilHealth: 0.35, economicMargin: 0.25 },
   onSaveSimulation,
@@ -283,7 +283,7 @@ export const DssDashboard: React.FC<DssDashboardProps> = ({
     const activeBand = extractBandForMetric(yearPoint, selectedMetric);
 
     return {
-      campaignLabel: `Año ${yearPoint.yearOffset}`,
+      campaignLabel: `Year ${yearPoint.yearOffset}`,
       p10Value: activeBand.p10,
       p50Value: activeBand.p50,
       p90Value: activeBand.p90,
@@ -313,23 +313,23 @@ export const DssDashboard: React.FC<DssDashboardProps> = ({
   }> = [
     {
       key: 'projections',
-      label: 'Proyección y Riesgo (P10–P90)',
+      label: 'Projections & Risk (P10–P90)',
     },
     {
       key: 'schedule',
-      label: 'Planificación y Cobertura',
+      label: 'Schedule & Soil Cover',
       badgeCount: highBareSoilMonthsCount >= 5 ? highBareSoilMonthsCount : undefined,
     },
     {
       key: 'audit',
-      label: 'Auditoría y Trade-Offs',
+      label: 'Audit & Trade-Offs',
       badgeCount: chemistryAlertsCount > 0 ? chemistryAlertsCount : undefined,
     },
   ];
 
   return (
     <section aria-busy={isLoading} className="space-y-4">
-      {/* Banner de actualización cuando se consultan nuevas coordenadas en NASA POWER */}
+      {/* Live update banner when querying new NASA POWER coordinates */}
       {isLoading && (
         <div
           role="status"
@@ -337,7 +337,7 @@ export const DssDashboard: React.FC<DssDashboardProps> = ({
         >
           <span className="h-4 w-4 shrink-0 animate-spin rounded-full border-2 border-sky-200 border-t-sky-600" />
           <span>
-            Actualizando simulación con datos satelitales NASA POWER de las nuevas coordenadas...
+            Updating simulation with NASA POWER satellite climate data for new coordinates...
           </span>
         </div>
       )}
@@ -347,14 +347,14 @@ export const DssDashboard: React.FC<DssDashboardProps> = ({
           isLoading ? 'space-y-4 opacity-65 transition-opacity' : 'space-y-4 transition-opacity'
         }
       >
-        {/* Barra de acciones: guardar escenario en historial y exportar hoja de ruta */}
+        {/* Action Bar: Save scenario to history and export agronomist roadmap */}
         <div className="flex flex-wrap items-center justify-between gap-2 rounded-xl border border-slate-200 bg-white px-3.5 py-2.5 shadow-xs">
           {onSaveSimulation ? (
             <>
               <input
                 type="text"
-                aria-label="Nombre del escenario a guardar"
-                placeholder={`Nombre del escenario (ej. ${activeEvaluation.strategyName})...`}
+                aria-label="Scenario title to save"
+                placeholder={`Scenario name (e.g., ${activeEvaluation.strategyName})...`}
                 value={scenarioTitleInput}
                 onChange={(changeEvent: React.ChangeEvent<HTMLInputElement>) =>
                   setScenarioTitleInput(changeEvent.target.value)
@@ -372,16 +372,14 @@ export const DssDashboard: React.FC<DssDashboardProps> = ({
                 }`}
               >
                 {isSaving
-                  ? 'Guardando...'
+                  ? 'Saving...'
                   : showSavedConfirmation
-                    ? '✓ Guardada'
-                    : 'Guardar Simulación'}
+                    ? '✓ Saved'
+                    : 'Save Simulation'}
               </button>
             </>
           ) : (
-            <span className="text-xs font-medium text-slate-600">
-              Acciones sobre el plan activo
-            </span>
+            <span className="text-xs font-medium text-slate-600">Active plan actions</span>
           )}
 
           <button
@@ -394,16 +392,14 @@ export const DssDashboard: React.FC<DssDashboardProps> = ({
                 : 'border-emerald-600 bg-white text-emerald-700 hover:bg-emerald-50 disabled:opacity-50'
             }`}
           >
-            {showExportConfirmation
-              ? '✓ Hoja de Ruta Descargada'
-              : 'Exportar Hoja de Ruta (.md)'}
+            {showExportConfirmation ? '✓ Roadmap Downloaded' : 'Export Roadmap (.md)'}
           </button>
         </div>
 
-        {/* Alertas superiores persistentes: escala espacial y química edáfica local */}
+        {/* Persistent Top Alerts: Spatial scale & local soil chemistry */}
         {activeEvaluation.spatialUncertaintyWarning && (
           <div className="rounded-lg border border-amber-300 bg-amber-50 p-3 text-xs text-amber-900">
-            <strong>Nota de Incertidumbre Espacial:</strong>{' '}
+            <strong>Spatial Uncertainty Notice:</strong>{' '}
             {activeEvaluation.spatialUncertaintyWarning}
           </div>
         )}
@@ -411,7 +407,7 @@ export const DssDashboard: React.FC<DssDashboardProps> = ({
         {activeEvaluation.soilChemistryAlerts.length > 0 && (
           <div className="rounded-lg border border-rose-300 bg-rose-50 p-3 text-xs text-rose-900">
             <strong className="block font-semibold">
-              Diagnóstico de Química Edáfica (Ground-Truthing Local):
+              Soil Chemistry Diagnostics (Local Ground-Truthing):
             </strong>
             <ul className="mt-1 list-disc space-y-0.5 pl-4">
               {activeEvaluation.soilChemistryAlerts.map((alertMessage, alertIndex) => (
@@ -421,7 +417,7 @@ export const DssDashboard: React.FC<DssDashboardProps> = ({
           </div>
         )}
 
-        {/* Tarjetas comparativas persistentes de las 3 estrategias */}
+        {/* Persistent Strategy Comparison Cards */}
         <div className="grid grid-cols-1 gap-3 md:grid-cols-3">
           {evaluations.map((strategyEval) => {
             const isActive = strategyEval.strategyId === activeEvaluation.strategyId;
@@ -446,7 +442,7 @@ export const DssDashboard: React.FC<DssDashboardProps> = ({
                     </span>
                     {isActive && (
                       <span className="rounded-full bg-emerald-600 px-2 py-0.5 text-[10px] font-medium text-white">
-                        Activa
+                        Active
                       </span>
                     )}
                   </div>
@@ -461,20 +457,20 @@ export const DssDashboard: React.FC<DssDashboardProps> = ({
                 {finalYearSnapshot && (
                   <div className="mt-3 grid grid-cols-3 gap-1 border-t border-slate-200/80 pt-2 font-mono text-[10px] text-slate-600">
                     <div>
-                      <span className="block text-slate-400">Agua P50</span>
+                      <span className="block text-slate-400">Water P50</span>
                       <strong className="text-sky-700">
                         {finalYearSnapshot.waterBalance.p50} mm
                       </strong>
                     </div>
                     <div>
-                      <span className="block text-slate-400">Suelo P50</span>
+                      <span className="block text-slate-400">Soil P50</span>
                       <strong className="text-amber-700">
                         {finalYearSnapshot.soilOrganicDelta.p50 >= 0 ? '+' : ''}
                         {finalYearSnapshot.soilOrganicDelta.p50} pts
                       </strong>
                     </div>
                     <div>
-                      <span className="block text-slate-400">Piso P10</span>
+                      <span className="block text-slate-400">P10 Floor</span>
                       <strong className="text-emerald-700">
                         ${Math.round(finalYearSnapshot.grossMarginTotalUsd.p10 / 1000)}k
                       </strong>
@@ -486,10 +482,10 @@ export const DssDashboard: React.FC<DssDashboardProps> = ({
           })}
         </div>
 
-        {/* Barra de navegación por pestañas */}
+        {/* Tab Navigation Bar */}
         <div
           role="tablist"
-          aria-label="Secciones de análisis de la estrategia"
+          aria-label="Strategy analysis sections"
           className="flex flex-wrap gap-1.5 rounded-xl border border-slate-200 bg-slate-200/70 p-1.5"
         >
           {tabDefinitions.map((tabItem) => {
@@ -523,7 +519,7 @@ export const DssDashboard: React.FC<DssDashboardProps> = ({
           })}
         </div>
 
-        {/* Contenido de Pestaña 1: Proyección Multi-Métrica y Bandas P10/P50/P90 */}
+        {/* Tab 1: Multi-Metric Projections & P10/P50/P90 Fan Chart */}
         {activeTab === 'projections' && (
           <div className="rounded-xl border border-slate-200 bg-white p-4 shadow-sm">
             <div className="mb-3 flex flex-wrap items-start justify-between gap-2">
@@ -553,11 +549,11 @@ export const DssDashboard: React.FC<DssDashboardProps> = ({
               </div>
             </div>
 
-            {/* Resumen rápido de percentiles al horizonte de 4 años */}
+            {/* Year 4 Percentile Summary Strip */}
             <div className="mb-4 grid grid-cols-3 gap-2 rounded-lg bg-slate-50 p-2.5 text-center">
               <div className="rounded border border-amber-200/80 bg-white px-2 py-1.5">
                 <span className="block text-[10px] font-medium uppercase text-amber-700">
-                  Piso Adverso Año 4 (P10)
+                  Year 4 Downside (P10)
                 </span>
                 <strong className="font-mono text-xs text-slate-900">
                   {formatMetricNumber(finalYearActiveBand.p10)}
@@ -565,7 +561,7 @@ export const DssDashboard: React.FC<DssDashboardProps> = ({
               </div>
               <div className="rounded border border-emerald-200/80 bg-white px-2 py-1.5">
                 <span className="block text-[10px] font-medium uppercase text-emerald-700">
-                  Mediana Año 4 (P50)
+                  Year 4 Median (P50)
                 </span>
                 <strong className="font-mono text-xs text-slate-900">
                   {formatMetricNumber(finalYearActiveBand.p50)}
@@ -573,7 +569,7 @@ export const DssDashboard: React.FC<DssDashboardProps> = ({
               </div>
               <div className="rounded border border-sky-200/80 bg-white px-2 py-1.5">
                 <span className="block text-[10px] font-medium uppercase text-sky-700">
-                  Techo Favorable Año 4 (P90)
+                  Year 4 Upside (P90)
                 </span>
                 <strong className="font-mono text-xs text-slate-900">
                   {formatMetricNumber(finalYearActiveBand.p90)}
@@ -602,14 +598,14 @@ export const DssDashboard: React.FC<DssDashboardProps> = ({
                     fill={activeMetricConfig.bandFillHex}
                     fillOpacity={0.2}
                     stroke="none"
-                    name="Rango Climático P10–P90"
+                    name="Climate Uncertainty Band (P10–P90)"
                   />
                   <Line
                     type="monotone"
                     dataKey="p50Value"
                     stroke={activeMetricConfig.primaryStrokeHex}
                     strokeWidth={3}
-                    name="Mediana Esperada (P50)"
+                    name="Expected Median (P50)"
                   />
                   <Line
                     type="monotone"
@@ -617,7 +613,7 @@ export const DssDashboard: React.FC<DssDashboardProps> = ({
                     stroke="#d97706"
                     strokeDasharray="4 4"
                     strokeWidth={2}
-                    name="Escenario Adverso (P10)"
+                    name="Adverse Scenario (P10)"
                   />
                 </ComposedChart>
               </ResponsiveContainer>
@@ -625,22 +621,22 @@ export const DssDashboard: React.FC<DssDashboardProps> = ({
           </div>
         )}
 
-        {/* Contenido de Pestaña 2: Secuencia de Cultivos y Calendario de Suelo Desnudo */}
+        {/* Tab 2: Crop Sequence Table & Bare Soil Calendar */}
         {activeTab === 'schedule' && (
           <div className="space-y-4">
             <div className="rounded-xl border border-slate-200 bg-white p-4 shadow-sm">
               <h4 className="mb-2 text-xs font-bold uppercase tracking-wider text-slate-700">
-                Secuencia Recomendada por Lote (4 Campañas)
+                Recommended Sequence by Parcel (4 Seasons)
               </h4>
               <div className="overflow-x-auto">
                 <table className="w-full text-left text-xs">
                   <thead>
                     <tr className="border-b border-slate-200 text-slate-500">
-                      <th className="py-2">Lote</th>
-                      <th className="py-2">Año 1</th>
-                      <th className="py-2">Año 2</th>
-                      <th className="py-2">Año 3</th>
-                      <th className="py-2">Año 4</th>
+                      <th className="py-2">Parcel</th>
+                      <th className="py-2">Year 1</th>
+                      <th className="py-2">Year 2</th>
+                      <th className="py-2">Year 3</th>
+                      <th className="py-2">Year 4</th>
                     </tr>
                   </thead>
                   <tbody>
@@ -667,11 +663,11 @@ export const DssDashboard: React.FC<DssDashboardProps> = ({
               <div className="mb-2.5 flex flex-wrap items-center justify-between gap-2">
                 <div>
                   <h4 className="text-xs font-bold uppercase tracking-wider text-slate-800">
-                    Ventanas Estacionales de Cobertura y Suelo Desnudo (Ene – Dic)
+                    Seasonal Living Cover & Bare Soil Windows (Jan – Dec)
                   </h4>
                   <p className="text-xs text-slate-500">
-                    Identifica meses críticos donde el lote queda expuesto a erosión y pérdida de
-                    humedad (patrón NDVI bajo).
+                    Highlights critical months where parcels remain exposed to erosion and
+                    evaporation (low NDVI pattern).
                   </p>
                 </div>
                 <span
@@ -681,7 +677,7 @@ export const DssDashboard: React.FC<DssDashboardProps> = ({
                       : 'bg-emerald-100 text-emerald-800'
                   }`}
                 >
-                  {highBareSoilMonthsCount} meses críticos descubiertos
+                  {highBareSoilMonthsCount} critical bare months
                 </span>
               </div>
 
@@ -712,12 +708,12 @@ export const DssDashboard: React.FC<DssDashboardProps> = ({
           </div>
         )}
 
-        {/* Contenido de Pestaña 3: Trade-Offs y Vacíos de Información Satelital */}
+        {/* Tab 3: Trade-Offs & Satellite Information Gaps */}
         {activeTab === 'audit' && (
           <div className="grid grid-cols-1 gap-3 md:grid-cols-3">
             <div className="rounded-xl border border-emerald-200 bg-emerald-50/40 p-4">
               <h4 className="text-xs font-bold uppercase tracking-wider text-emerald-800">
-                Ventajas y Resiliencia
+                Strengths & Resilience
               </h4>
               <ul className="mt-2 list-disc space-y-1.5 pl-4 text-xs text-slate-700">
                 {activeEvaluation.pros.map((proItem, proIndex) => (
@@ -728,7 +724,7 @@ export const DssDashboard: React.FC<DssDashboardProps> = ({
 
             <div className="rounded-xl border border-rose-200 bg-rose-50/40 p-4">
               <h4 className="text-xs font-bold uppercase tracking-wider text-rose-800">
-                Desventajas y Riesgos
+                Drawbacks & Risks
               </h4>
               <ul className="mt-2 list-disc space-y-1.5 pl-4 text-xs text-slate-700">
                 {activeEvaluation.cons.map((conItem, conIndex) => (
@@ -739,7 +735,7 @@ export const DssDashboard: React.FC<DssDashboardProps> = ({
 
             <div className="rounded-xl border border-indigo-200 bg-indigo-50/40 p-4">
               <h4 className="text-xs font-bold uppercase tracking-wider text-indigo-900">
-                Vacíos de Información Satelital
+                Satellite Information Gaps
               </h4>
               <ul className="mt-2 list-disc space-y-1.5 pl-4 text-xs text-slate-700">
                 {activeEvaluation.informationGaps.map((gapItem, gapIndex) => (
@@ -750,12 +746,12 @@ export const DssDashboard: React.FC<DssDashboardProps> = ({
           </div>
         )}
 
-        {/* Recordatorio persistente de diseño centrado en el agricultor */}
+        {/* Persistent Farmer-Centered Design Disclaimer */}
         <div className="rounded-lg border border-slate-300 bg-slate-50 px-4 py-2.5 text-[11px] text-slate-600">
-          <strong>Herramienta de apoyo a la decisión:</strong> Estas proyecciones sintetizan datos
-          satelitales de la NASA y coeficientes agronómicos regionales para explorar escenarios.{' '}
-          <strong>No reemplazan</strong> el muestreo de suelo en lote, la observación directa ni el
-          criterio del productor y su ingeniero agrónomo asesor.
+          <strong>Decision-Support Tool Notice:</strong> These projections synthesize NASA Earth
+          observation datasets and regional agronomic coefficients to explore scenarios.{' '}
+          <strong>They do not replace</strong> in-field soil sampling, direct scouting, or the
+          judgment of the farmer and local agronomist.
         </div>
       </div>
     </section>

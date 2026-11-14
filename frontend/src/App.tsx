@@ -1,6 +1,6 @@
 /**
  * @file App.tsx
- * @brief Orquestador principal de la aplicación de soporte a decisiones agronómicas multicampo.
+ * @brief Root orchestrator connecting NASA POWER climate feeds, simulation history, and the DSS engine.
  */
 
 import React, { useEffect, useMemo, useState } from 'react';
@@ -34,11 +34,11 @@ import {
   saveSimulationSnapshot,
 } from './infrastructure/simulationHistoryRepository';
 
-/** @brief Pestañas de configuración de entrada en el panel izquierdo. */
+/** @brief Left-panel input configuration tabs. */
 type InputWorkspaceTabKey = 'map_and_lots' | 'climate_and_priorities';
 
 /**
- * @brief Estado climático resuelto asociado a la coordenada que originó la consulta.
+ * @brief Resolved climate dataset bound to the coordinates that initiated the fetch.
  */
 interface LoadedClimateState {
   coordinatesKey: string;
@@ -48,8 +48,8 @@ interface LoadedClimateState {
 }
 
 /**
- * @brief Componente raíz que conecta NASA POWER, el historial de simulaciones y el motor DSS.
- * @returns Interfaz completa de la herramienta.
+ * @brief Root application component orchestrating map inputs, scenario persistence, and DSS outputs.
+ * @returns Full FieldShift DSS web interface.
  */
 export const App: React.FC = () => {
   const initialRegion = AGRICULTURAL_REGIONS[0];
@@ -118,16 +118,20 @@ export const App: React.FC = () => {
   }, [activeClimateCoordinates]);
 
   const dataSourceLabel = isFetchingClimate
-    ? `Consultando NASA POWER (${activeLatitude}, ${activeLongitude})...`
+    ? `Querying NASA POWER (${activeLatitude}, ${activeLongitude})...`
     : loadedClimate.source === 'NASA_POWER_LIVE'
-      ? `NASA POWER En Vivo (${activeLatitude}, ${activeLongitude})`
-      : 'Serie Histórica NASA Cacheada (Offline Safe)';
+      ? `NASA POWER Live (${activeLatitude}, ${activeLongitude})`
+      : 'Cached NASA Historical Series (Offline Safe)';
 
   const nasaRootZoneMoistureMm = loadedClimate?.estimatedRootZoneMoistureMm ?? 90;
 
   const isClimatePerturbed =
     climatePerturbation.precipitationDeltaPercent !== 0 ||
     climatePerturbation.temperatureDeltaCelsius !== 0;
+
+  const activeRegionName =
+    AGRICULTURAL_REGIONS.find((candidateRegion) => candidateRegion.id === selectedRegionId)?.name ??
+    'Custom Farm Portfolio';
 
   const strategyInstances = useMemo(
     () => [new BaselineStrategy(), new WaterResilientStrategy(), new RegenerativeStrategy()],
@@ -170,15 +174,11 @@ export const App: React.FC = () => {
     );
   };
 
-  const activeRegionName =
-    AGRICULTURAL_REGIONS.find((candidateRegion) => candidateRegion.id === selectedRegionId)?.name ??
-    'Establecimiento Personalizado';
-
   const handleAddLotAtCoordinates = (clickedCoordinates: [number, number]): void => {
     const nextLotNumber = fieldLots.length + 1;
     const createdLot: FieldLot = {
       id: `lot-sat-${Date.now()}`,
-      name: `Lote ${nextLotNumber} - Satélite`,
+      name: `Lot ${nextLotNumber} - Satellite`,
       areaHa: 70,
       soilType: 'loam',
       initialMoistureMm: nasaRootZoneMoistureMm,
@@ -225,22 +225,18 @@ export const App: React.FC = () => {
     customTitle: string,
     chosenStrategyId: string
   ): Promise<void> => {
-    const activeRegion = AGRICULTURAL_REGIONS.find(
-      (candidateRegion) => candidateRegion.id === selectedRegionId
-    );
     const chosenStrategy = strategyEvaluations.find(
       (candidateEval) => candidateEval.strategyId === chosenStrategyId
     );
 
-    const regionName = activeRegion?.name ?? 'Establecimiento Personalizado';
-    const fallbackTitle = `${regionName.split('(')[0].trim()} · ${
-      chosenStrategy?.strategyName ?? 'Escenario'
+    const fallbackTitle = `${activeRegionName.split('(')[0].trim()} · ${
+      chosenStrategy?.strategyName ?? 'Scenario'
     }`;
 
     const savedRecord = await saveSimulationSnapshot({
       title: customTitle || fallbackTitle,
       regionId: selectedRegionId,
-      regionName,
+      regionName: activeRegionName,
       viewportCenter,
       fieldLots,
       priorities,
@@ -281,16 +277,16 @@ export const App: React.FC = () => {
       <header className="mx-auto mb-5 flex max-w-7xl flex-wrap items-center justify-between gap-3 border-b border-slate-200 pb-3">
         <div>
           <h1 className="text-xl font-bold text-slate-900">
-            FieldShift DSS · Planificador Multicampo con Datos NASA
+            FieldShift DSS · Multi-Field Rotation Planner with NASA Data
           </h1>
           <p className="text-xs text-slate-600">
-            Evaluación de rotaciones bajo variabilidad climática histórica (SMAP + NASA POWER)
+            Crop rotation evaluation under historical climate variability (SMAP + NASA POWER)
           </p>
         </div>
 
         <div className="flex flex-wrap items-center gap-2">
           <select
-            aria-label="Seleccionar región agrícola"
+            aria-label="Select agricultural region"
             value={selectedRegionId}
             onChange={(changeEvent: React.ChangeEvent<HTMLSelectElement>) =>
               handleRegionChange(changeEvent.target.value)
@@ -309,7 +305,7 @@ export const App: React.FC = () => {
             onClick={() => setIsHistoryOpen(true)}
             className="flex items-center gap-1.5 rounded-lg border border-slate-300 bg-white px-3 py-1.5 text-xs font-semibold text-slate-700 shadow-sm hover:bg-slate-50"
           >
-            <span>Historial</span>
+            <span>History</span>
             <span className="rounded-full bg-emerald-100 px-1.5 py-0.5 font-mono text-[10px] font-bold text-emerald-800">
               {savedSimulations.length}
             </span>
@@ -320,7 +316,7 @@ export const App: React.FC = () => {
             onClick={() => setIsMethodologyOpen(true)}
             className="rounded-lg border border-slate-300 bg-white px-3 py-1.5 text-xs font-semibold text-slate-700 shadow-sm hover:bg-slate-50"
           >
-            Metodología y Ciencia
+            Methodology & Science
           </button>
 
           <span className="rounded-full bg-slate-800 px-3 py-1 font-mono text-xs text-emerald-300">
@@ -330,11 +326,11 @@ export const App: React.FC = () => {
       </header>
 
       <main className="mx-auto grid max-w-7xl grid-cols-1 items-start gap-5 lg:grid-cols-12">
-        {/* Columna Izquierda: Entradas del Establecimiento organizadas en pestañas */}
+        {/* Left Column: Farm Input Controls in Tabs */}
         <div className="space-y-3 lg:col-span-5">
           <div
             role="tablist"
-            aria-label="Configuración del establecimiento"
+            aria-label="Farm configuration"
             className="flex gap-1.5 rounded-xl border border-slate-200 bg-slate-200/70 p-1.5"
           >
             <button
@@ -348,7 +344,7 @@ export const App: React.FC = () => {
                   : 'text-slate-600 hover:bg-white/50 hover:text-slate-900'
               }`}
             >
-              <span>Mapa y Lotes</span>
+              <span>Map & Lots</span>
               <span className="rounded-full bg-slate-800 px-1.5 py-0.5 font-mono text-[10px] text-white">
                 {fieldLots.length}
               </span>
@@ -365,7 +361,7 @@ export const App: React.FC = () => {
                   : 'text-slate-600 hover:bg-white/50 hover:text-slate-900'
               }`}
             >
-              <span>Clima y Prioridades</span>
+              <span>Climate & Priorities</span>
               {isClimatePerturbed && (
                 <span className="rounded-full bg-amber-500 px-1.5 py-0.5 text-[10px] font-bold text-white">
                   What-If
@@ -398,7 +394,7 @@ export const App: React.FC = () => {
           )}
         </div>
 
-        {/* Columna Derecha: Tablero DSS de Salidas y Análisis */}
+        {/* Right Column: DSS Outputs & Analysis Dashboard */}
         <div className="lg:col-span-7">
           <DssDashboard
             key={dashboardSessionKey}

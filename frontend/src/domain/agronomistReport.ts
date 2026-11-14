@@ -1,6 +1,6 @@
 /**
  * @file agronomistReport.ts
- * @brief Generador puro de reportes ejecutivos y órdenes de muestreo en Markdown para validación a campo.
+ * @brief Pure Markdown generator for executive agronomic roadmaps and field scouting checklists.
  */
 
 import { CROPS } from './crops';
@@ -13,7 +13,7 @@ import {
 } from './types';
 
 /**
- * @brief Parámetros requeridos para construir la hoja de ruta agronómica.
+ * @brief Input parameters required to compile the agronomist roadmap report.
  */
 export interface AgronomistReportInput {
   regionName: string;
@@ -23,25 +23,25 @@ export interface AgronomistReportInput {
   priorities: FarmerPriorities;
 }
 
-/** @brief Nombres legibles de textura edáfica para el reporte impreso. */
+/** @brief Human-readable soil texture labels for exported reports. */
 const SOIL_DISPLAY_NAMES: Record<SoilType, string> = {
-  sandy: 'Loma Arenosa',
-  loam: 'Franco Profundo',
-  clay: 'Arcilloso',
-  degraded: 'Degradado',
+  sandy: 'Sandy Ridge',
+  loam: 'Deep Loam',
+  clay: 'Clay',
+  degraded: 'Degraded',
 };
 
 /**
- * @brief Construye un documento Markdown estructurado con el plan de rotación y tareas de campo.
- * @param input Contexto regional, lotes, estrategia seleccionada, prioridades y escenario climático.
- * @returns Cadena en formato Markdown lista para descargar o imprimir.
+ * @brief Builds a structured Markdown document containing the rotation plan and field verification tasks.
+ * @param input Regional context, parcels, selected strategy, priorities, and climate scenario.
+ * @returns Formatted Markdown string ready for download or printing.
  */
 export function buildAgronomistRoadmapMarkdown(input: AgronomistReportInput): string {
   const { regionName, fieldLots, activeEvaluation, climatePerturbation, priorities } = input;
 
-  const generatedDateLabel = new Date().toLocaleDateString('es-AR', {
+  const generatedDateLabel = new Date().toLocaleDateString('en-US', {
+    month: 'short',
     day: '2-digit',
-    month: '2-digit',
     year: 'numeric',
   });
 
@@ -66,8 +66,8 @@ export function buildAgronomistRoadmapMarkdown(input: AgronomistReportInput): st
   const climateScenarioLabel =
     climatePerturbation.precipitationDeltaPercent === 0 &&
     climatePerturbation.temperatureDeltaCelsius === 0
-      ? 'Serie histórica NASA POWER sin perturbación (0% lluvia / +0 °C)'
-      : `Escenario What-If (${precipSign}${climatePerturbation.precipitationDeltaPercent}% precipitación / +${climatePerturbation.temperatureDeltaCelsius} °C)`;
+      ? 'Historical NASA POWER baseline (0% precipitation / +0 °C)'
+      : `What-If Climate Scenario (${precipSign}${climatePerturbation.precipitationDeltaPercent}% precipitation / +${climatePerturbation.temperatureDeltaCelsius} °C)`;
 
   const lotTableRows = fieldLots
     .map((currentLot) => {
@@ -79,11 +79,11 @@ export function buildAgronomistRoadmapMarkdown(input: AgronomistReportInput): st
       const phosphorusLabel =
         typeof currentLot.soilLabData?.phosphorusPpm === 'number'
           ? `${currentLot.soilLabData.phosphorusPpm} ppm`
-          : 'Sin dato';
+          : 'No data';
       const phLabel =
         typeof currentLot.soilLabData?.phLevel === 'number'
           ? `${currentLot.soilLabData.phLevel}`
-          : 'Sin dato';
+          : 'No data';
 
       return `| ${currentLot.name} | ${currentLot.areaHa} ha | ${SOIL_DISPLAY_NAMES[currentLot.soilType]} | ${currentLot.initialMoistureMm} mm | P: ${phosphorusLabel} / pH: ${phLabel} | ${cropLabels[0]} | ${cropLabels[1]} | ${cropLabels[2]} | ${cropLabels[3]} |`;
     })
@@ -93,16 +93,16 @@ export function buildAgronomistRoadmapMarkdown(input: AgronomistReportInput): st
 
   if (activeEvaluation.spatialUncertaintyWarning) {
     fieldChecklistItems.push(
-      `- [ ] **Validar escala sub-píxel:** ${activeEvaluation.spatialUncertaintyWarning}`
+      `- [ ] **Validate sub-pixel scale:** ${activeEvaluation.spatialUncertaintyWarning}`
     );
   }
 
   activeEvaluation.soilChemistryAlerts.forEach((chemistryAlert) => {
-    fieldChecklistItems.push(`- [ ] **Corrección nutricional / pH:** ${chemistryAlert}`);
+    fieldChecklistItems.push(`- [ ] **Nutrient / pH correction:** ${chemistryAlert}`);
   });
 
   activeEvaluation.informationGaps.forEach((gapDescription) => {
-    fieldChecklistItems.push(`- [ ] **Relevamiento a campo:** ${gapDescription}`);
+    fieldChecklistItems.push(`- [ ] **Field scouting task:** ${gapDescription}`);
   });
 
   const prosListMarkdown = activeEvaluation.pros
@@ -114,55 +114,55 @@ export function buildAgronomistRoadmapMarkdown(input: AgronomistReportInput): st
     .join('\n');
 
   return [
-    `# Hoja de Ruta Agronómica · FieldShift DSS`,
-    `**Fecha de emisión:** ${generatedDateLabel}  `,
-    `**Región / Establecimiento:** ${regionName} (${fieldLots.length} lotes · ${totalAreaHa} ha totales)  `,
-    `**Estrategia Seleccionada:** ${activeEvaluation.strategyName} (Puntaje ponderado: ${activeEvaluation.weightedScore}/100)`,
+    `# Agronomic Action Roadmap · FieldShift DSS`,
+    `**Date Issued:** ${generatedDateLabel}  `,
+    `**Region / Farm:** ${regionName} (${fieldLots.length} parcels · ${totalAreaHa} ha total)  `,
+    `**Selected Strategy:** ${activeEvaluation.strategyName} (Weighted Score: ${activeEvaluation.weightedScore}/100)`,
     ``,
     `---`,
     ``,
-    `## 1. Criterios de Decisión y Escenario Climático`,
-    `- **Ponderación del productor:** Estabilidad Hídrica **${waterPriorityPct}%** · Salud de Suelo **${soilPriorityPct}%** · Margen Bruto **${marginPriorityPct}%**`,
-    `- **Forzante meteorológico:** ${climateScenarioLabel}`,
-    `- **Cobertura vegetal anual:** ${12 - criticalBareMonthsCount} de 12 meses con cobertura activa (${criticalBareMonthsCount} meses críticos de suelo desnudo).`,
+    `## 1. Decision Priorities & Climate Forcing`,
+    `- **Farmer Priority Weights:** Water Stability **${waterPriorityPct}%** · Soil Health **${soilPriorityPct}%** · Gross Margin **${marginPriorityPct}%**`,
+    `- **Meteorological Forcing:** ${climateScenarioLabel}`,
+    `- **Annual Living Cover:** ${12 - criticalBareMonthsCount} of 12 months covered (${criticalBareMonthsCount} high-exposure bare soil months).`,
     ``,
-    `## 2. Proyección de Riesgo al Horizonte de 4 Campañas (Bandas NASA POWER)`,
+    `## 2. 4-Season Risk Projection (NASA POWER Uncertainty Bands)`,
     finalYearTrajectory
       ? [
-          `| Dimensión Evaluada | Escenario Adverso (P10) | Mediana Esperada (P50) | Escenario Favorable (P90) |`,
+          `| Dimension | Downside Scenario (P10) | Expected Median (P50) | Upside Scenario (P90) |`,
           `| :--- | :---: | :---: | :---: |`,
-          `| **Margen Bruto Total** | USD ${finalYearTrajectory.grossMarginTotalUsd.p10.toLocaleString()} | USD ${finalYearTrajectory.grossMarginTotalUsd.p50.toLocaleString()} | USD ${finalYearTrajectory.grossMarginTotalUsd.p90.toLocaleString()} |`,
-          `| **Reserva Hídrica Residual** | ${finalYearTrajectory.waterBalance.p10} mm | ${finalYearTrajectory.waterBalance.p50} mm | ${finalYearTrajectory.waterBalance.p90} mm |`,
-          `| **Salud Estructural de Suelo** | ${finalYearTrajectory.soilOrganicDelta.p10 >= 0 ? '+' : ''}${finalYearTrajectory.soilOrganicDelta.p10} pts | ${finalYearTrajectory.soilOrganicDelta.p50 >= 0 ? '+' : ''}${finalYearTrajectory.soilOrganicDelta.p50} pts | ${finalYearTrajectory.soilOrganicDelta.p90 >= 0 ? '+' : ''}${finalYearTrajectory.soilOrganicDelta.p90} pts |`,
+          `| **Total Gross Margin** | USD ${finalYearTrajectory.grossMarginTotalUsd.p10.toLocaleString()} | USD ${finalYearTrajectory.grossMarginTotalUsd.p50.toLocaleString()} | USD ${finalYearTrajectory.grossMarginTotalUsd.p90.toLocaleString()} |`,
+          `| **Residual Soil Moisture** | ${finalYearTrajectory.waterBalance.p10} mm | ${finalYearTrajectory.waterBalance.p50} mm | ${finalYearTrajectory.waterBalance.p90} mm |`,
+          `| **Structural Soil Health** | ${finalYearTrajectory.soilOrganicDelta.p10 >= 0 ? '+' : ''}${finalYearTrajectory.soilOrganicDelta.p10} pts | ${finalYearTrajectory.soilOrganicDelta.p50 >= 0 ? '+' : ''}${finalYearTrajectory.soilOrganicDelta.p50} pts | ${finalYearTrajectory.soilOrganicDelta.p90 >= 0 ? '+' : ''}${finalYearTrajectory.soilOrganicDelta.p90} pts |`,
         ].join('\n')
-      : `_Sin datos de trayectoria disponibles._`,
+      : `_No trajectory data available._`,
     ``,
-    `## 3. Secuencia Recomendada por Parcela (4 Campañas)`,
-    `| Lote | Sup. | Suelo | Humedad SMAP | Lab. Local | Año 1 | Año 2 | Año 3 | Año 4 |`,
+    `## 3. Recommended Crop Sequence by Parcel (4 Seasons)`,
+    `| Parcel | Area | Soil Texture | SMAP Moisture | Local Lab | Year 1 | Year 2 | Year 3 | Year 4 |`,
     `| :--- | :---: | :--- | :---: | :--- | :--- | :--- | :--- | :--- |`,
     lotTableRows,
     ``,
-    `## 4. Orden de Muestreo y Validación a Campo (Human-in-the-Loop)`,
-    `> Los sensores orbitales (SMAP 9 km / NASA POWER 50 km) no detectan química subsuperficial ni micro-relieve. Completar las siguientes verificaciones antes de ejecutar la siembra:`,
+    `## 4. Field Verification & Sampling Order (Human-in-the-Loop)`,
+    `> Orbital sensors (SMAP 9 km / NASA POWER 50 km) cannot detect subsurface soil chemistry or micro-topography. Complete the following ground checks prior to planting:`,
     ``,
     ...fieldChecklistItems,
     ``,
-    `## 5. Balance de Compromisos (Trade-Offs)`,
-    `**Ventajas esperadas:**`,
-    prosListMarkdown || `- Sin ventajas registradas.`,
+    `## 5. Trade-Off Audit`,
+    `**Expected Advantages:**`,
+    prosListMarkdown || `- None recorded.`,
     ``,
-    `**Riesgos y costos de oportunidad:**`,
-    consListMarkdown || `- Sin riesgos adicionales registrados.`,
+    `**Risks & Opportunity Costs:**`,
+    consListMarkdown || `- None recorded.`,
     ``,
     `---`,
-    `_Nota: Documento generado por FieldShift DSS como herramienta de apoyo a la decisión. No reemplaza el diagnóstico presencial ni la prescripción de un ingeniero agrónomo matriculado._`,
+    `_Disclaimer: Generated by FieldShift DSS as a decision-support aid. Does not replace in-field soil sampling or the professional judgment of a certified agronomist._`,
   ].join('\n');
 }
 
 /**
- * @brief Genera un nombre de archivo seguro y legible para descargar la hoja de ruta.
- * @param strategyName Nombre de la estrategia elegida.
- * @returns Nombre de archivo con extensión .md.
+ * @brief Generates a clean, URL-safe filename for downloading the agronomic roadmap.
+ * @param strategyName Name of the selected rotation strategy.
+ * @returns Filename ending in .md.
  */
 export function buildRoadmapFilename(strategyName: string): string {
   const normalizedSlug = strategyName
@@ -173,5 +173,5 @@ export function buildRoadmapFilename(strategyName: string): string {
     .replace(/^-|-$/g, '');
 
   const dateStamp = new Date().toISOString().slice(0, 10);
-  return `hoja-de-ruta-${normalizedSlug || 'fieldshift'}-${dateStamp}.md`;
+  return `agronomic-roadmap-${normalizedSlug || 'fieldshift'}-${dateStamp}.md`;
 }

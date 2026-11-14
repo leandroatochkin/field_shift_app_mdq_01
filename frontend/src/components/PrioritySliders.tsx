@@ -1,263 +1,171 @@
 /**
  * @file PrioritySliders.tsx
- * @brief Controles híbridos (deslizador + entrada numérica con 1 decimal) para ponderar objetivos.
+ * @brief Hybrid slider + numeric input controls for weighting farmer decision objectives.
  */
 
-import React, { useState } from 'react';
+import React from 'react';
 import { type FarmerPriorities } from '../domain/types';
 
 /**
- * @brief Propiedades del componente PrioritySliders.
+ * @brief Props for PrioritySliders.
  */
 export interface PrioritySlidersProps {
   priorities: FarmerPriorities;
   onPrioritiesChange: (updatedPriorities: FarmerPriorities) => void;
 }
 
-/** @brief Lista ordenada de claves de prioridad para iteración consistente. */
-const PRIORITY_KEYS: Array<keyof FarmerPriorities> = [
-  'waterStability',
-  'soilHealth',
-  'economicMargin',
+/** @brief Dimension metadata for rendering normalized priority controls. */
+interface PriorityDimensionConfig {
+  key: keyof FarmerPriorities;
+  label: string;
+  hint: string;
+  accentClass: string;
+}
+
+const PRIORITY_DIMENSIONS: PriorityDimensionConfig[] = [
+  {
+    key: 'waterStability',
+    label: 'Water Stability & Downside Protection',
+    hint: 'Prioritizes moisture conservation and P10 drought resilience.',
+    accentClass: 'accent-sky-600',
+  },
+  {
+    key: 'soilHealth',
+    label: 'Soil Health & Cover Continuity',
+    hint: 'Rewards organic residue cover, nitrogen fixation, and low bare-soil exposure.',
+    accentClass: 'accent-amber-600',
+  },
+  {
+    key: 'economicMargin',
+    label: 'Short-Term Gross Margin (USD/ha)',
+    hint: 'Maximizes median expected net cash return over the 4-year horizon.',
+    accentClass: 'accent-emerald-600',
+  },
 ];
 
 /**
- * @brief Redondea un porcentaje a exactamente un dígito decimal.
- * @param rawPercentage Valor porcentual sin redondear (0 a 100).
- * @returns Porcentaje redondeado a una décima.
+ * @brief Normalizes all three priority weights so their sum always equals 1.00.
+ * @param priorities Candidate priority object after a single dimension edit.
+ * @param changedKey Dimension key edited by the user.
+ * @param newRawValue New clamped value between 0 and 1 for the edited dimension.
+ * @returns Normalized FarmerPriorities object summing to 1.00.
  */
-function roundToOneDecimal(rawPercentage: number): number {
-  return Math.round(rawPercentage * 10) / 10;
-}
-
-/**
- * @brief Convierte un ratio normalizado (0 a 1) a texto porcentual limpio con hasta 1 decimal.
- * @param ratioValue Proporción entre 0 y 1.
- * @returns Cadena formateada (ej. "40" o "33.5").
- */
-function formatRatioAsPercentageText(ratioValue: number): string {
-  return Number((ratioValue * 100).toFixed(1)).toString();
-}
-
-/**
- * @brief Recalcula proporcionalmente las prioridades restantes para conservar la suma en 100.0%.
- * @param currentPriorities Estado vigente de ponderaciones (ratios 0 a 1).
- * @param modifiedKey Criterio que el usuario acaba de modificar.
- * @param targetPercentage Nuevo porcentaje deseado para el criterio modificado (0 a 100).
- * @returns Nuevo objeto FarmerPriorities normalizado con precisión de 1 decimal porcentual.
- * @remarks Asigna el residuo exacto al último criterio para evitar desviaciones por redondeo.
- */
-function redistributePriorityWeights(
-  currentPriorities: FarmerPriorities,
-  modifiedKey: keyof FarmerPriorities,
-  targetPercentage: number
+function normalizePriorityWeights(
+  priorities: FarmerPriorities,
+  changedKey: keyof FarmerPriorities,
+  newRawValue: number
 ): FarmerPriorities {
-  const clampedTargetPercent = roundToOneDecimal(Math.min(100, Math.max(0, targetPercentage)));
-  const remainingPercentBudget = roundToOneDecimal(100 - clampedTargetPercent);
+  const clampedPrimary = Math.min(1, Math.max(0, newRawValue));
+  const remainingBudget = Math.max(0, 1 - clampedPrimary);
 
-  const siblingKeys = PRIORITY_KEYS.filter((candidateKey) => candidateKey !== modifiedKey);
-  const siblingsCurrentRatioSum = siblingKeys.reduce(
-    (ratioAccumulator, siblingKey) => ratioAccumulator + currentPriorities[siblingKey],
+  const otherKeys = (Object.keys(priorities) as Array<keyof FarmerPriorities>).filter(
+    (candidateKey) => candidateKey !== changedKey
+  );
+
+  const currentOtherSum = otherKeys.reduce(
+    (sumAccumulator, currentKey) => sumAccumulator + priorities[currentKey],
     0
   );
 
-  const redistributedPercentages: Record<keyof FarmerPriorities, number> = {
-    waterStability: 0,
-    soilHealth: 0,
-    economicMargin: 0,
+  const updatedWeights: FarmerPriorities = {
+    ...priorities,
+    [changedKey]: Number(clampedPrimary.toFixed(2)),
   };
 
-  redistributedPercentages[modifiedKey] = clampedTargetPercent;
+  if (currentOtherSum <= 0.0001) {
+    const equalSplit = Number((remainingBudget / otherKeys.length).toFixed(2));
+    otherKeys.forEach((otherKey) => {
+      updatedWeights[otherKey] = equalSplit;
+    });
+  } else {
+    otherKeys.forEach((otherKey) => {
+      const proportionalShare = (priorities[otherKey] / currentOtherSum) * remainingBudget;
+      updatedWeights[otherKey] = Number(proportionalShare.toFixed(2));
+    });
+  }
 
-  let allocatedSiblingsPercent = 0;
+  // Correct rounding drift on the last secondary dimension so sum === 1.00
+  const lastSecondaryKey = otherKeys[otherKeys.length - 1];
+  const sumBeforeLast =
+    updatedWeights[changedKey] +
+    otherKeys
+      .slice(0, -1)
+      .reduce((acc, keyItem) => acc + updatedWeights[keyItem], 0);
+  updatedWeights[lastSecondaryKey] = Number(Math.max(0, 1 - sumBeforeLast).toFixed(2));
 
-  siblingKeys.forEach((siblingKey, siblingIndex) => {
-    const isLastSibling = siblingIndex === siblingKeys.length - 1;
-
-    if (isLastSibling) {
-      redistributedPercentages[siblingKey] = roundToOneDecimal(
-        Math.max(0, remainingPercentBudget - allocatedSiblingsPercent)
-      );
-      return;
-    }
-
-    const proportionalShare =
-      siblingsCurrentRatioSum > 0
-        ? currentPriorities[siblingKey] / siblingsCurrentRatioSum
-        : 1 / siblingKeys.length;
-
-    const computedSiblingPercent = roundToOneDecimal(remainingPercentBudget * proportionalShare);
-    redistributedPercentages[siblingKey] = computedSiblingPercent;
-    allocatedSiblingsPercent = roundToOneDecimal(
-      allocatedSiblingsPercent + computedSiblingPercent
-    );
-  });
-
-  return {
-    waterStability: Number((redistributedPercentages.waterStability / 100).toFixed(3)),
-    soilHealth: Number((redistributedPercentages.soilHealth / 100).toFixed(3)),
-    economicMargin: Number((redistributedPercentages.economicMargin / 100).toFixed(3)),
-  };
+  return updatedWeights;
 }
 
 /**
- * @brief Renderiza deslizadores y campos manuales sincronizados con soporte de hasta 1 decimal.
- * @param props Estado actual de prioridades y manejador de cambios.
- * @returns Elemento JSX con los controles de ponderación del agricultor.
+ * @brief Renders normalized sliders and exact decimal inputs for farmer decision priorities.
+ * @param props Current priority weights and change handler.
+ * @returns JSX element with priority controls.
  */
 export const PrioritySliders: React.FC<PrioritySlidersProps> = ({
   priorities,
   onPrioritiesChange,
 }) => {
-  const [focusedKey, setFocusedKey] = useState<keyof FarmerPriorities | null>(null);
-  const [focusedDraft, setFocusedDraft] = useState('');
-
-  const handleSliderChange = (
-    changedKey: keyof FarmerPriorities,
-    sliderPercentage: number
+  const handleDimensionUpdate = (
+    dimensionKey: keyof FarmerPriorities,
+    rawNumericValue: number
   ): void => {
-    const normalizedPriorities = redistributePriorityWeights(
-      priorities,
-      changedKey,
-      sliderPercentage
-    );
-    onPrioritiesChange(normalizedPriorities);
+    if (Number.isNaN(rawNumericValue)) return;
+    const normalized = normalizePriorityWeights(priorities, dimensionKey, rawNumericValue);
+    onPrioritiesChange(normalized);
   };
-
-  const handleManualInputChange = (
-    changedKey: keyof FarmerPriorities,
-    rawInputText: string
-  ): void => {
-    const normalizedSeparatorText = rawInputText.replace(',', '.');
-    const validDecimalPattern = /^\d{0,3}(\.\d?)?$/;
-
-    if (!validDecimalPattern.test(normalizedSeparatorText)) {
-      return;
-    }
-
-    setFocusedDraft(rawInputText);
-
-    if (normalizedSeparatorText === '' || normalizedSeparatorText.endsWith('.')) {
-      return;
-    }
-
-    const parsedNumericValue = Number(normalizedSeparatorText);
-    if (!Number.isNaN(parsedNumericValue) && parsedNumericValue <= 100) {
-      const normalizedPriorities = redistributePriorityWeights(
-        priorities,
-        changedKey,
-        parsedNumericValue
-      );
-      onPrioritiesChange(normalizedPriorities);
-    }
-  };
-
-  const commitManualInput = (committedKey: keyof FarmerPriorities): void => {
-    const rawDraft = focusedDraft.replace(',', '.');
-    const parsedValue = Number(rawDraft);
-    const safeTargetPercentage =
-      rawDraft === '' || Number.isNaN(parsedValue)
-        ? priorities[committedKey] * 100
-        : Math.min(100, Math.max(0, parsedValue));
-
-    const normalizedPriorities = redistributePriorityWeights(
-      priorities,
-      committedKey,
-      safeTargetPercentage
-    );
-
-    setFocusedKey(null);
-    onPrioritiesChange(normalizedPriorities);
-  };
-
-  const sliderDefinitions: Array<{
-    key: keyof FarmerPriorities;
-    label: string;
-    helperText: string;
-  }> = [
-    {
-      key: 'waterStability',
-      label: 'Estabilidad Hídrica (SMAP / GPM)',
-      helperText: 'Prioriza conservación de humedad y tolerancia a sequías.',
-    },
-    {
-      key: 'soilHealth',
-      label: 'Salud de Suelo y Cobertura',
-      helperText: 'Maximiza fijación de nitrógeno y protección contra erosión.',
-    },
-    {
-      key: 'economicMargin',
-      label: 'Margen Bruto Esperado',
-      helperText: 'Pondera retorno económico directo por hectárea.',
-    },
-  ];
-
-  const totalPercentageCheck = roundToOneDecimal(
-    (priorities.waterStability + priorities.soilHealth + priorities.economicMargin) * 100
-  );
 
   return (
     <section className="rounded-xl border border-slate-200 bg-white p-4 shadow-sm">
-      <div className="mb-1 flex items-center justify-between">
-        <h2 className="text-base font-semibold text-slate-800">Prioridades del Productor</h2>
-        <span className="rounded bg-emerald-50 px-2 py-0.5 font-mono text-xs font-semibold text-emerald-700">
-          Total: {totalPercentageCheck}%
-        </span>
+      <div className="mb-3">
+        <h2 className="text-sm font-semibold text-slate-800">Farmer Decision Priorities</h2>
+        <p className="text-xs text-slate-500">
+          Weights automatically normalize to 1.00 (100%) to rank candidate strategies.
+        </p>
       </div>
-      <p className="mb-4 text-xs text-slate-500">
-        Deslizá o ingresá un valor manual (hasta 1 decimal); los demás pesos se ajustan solos.
-      </p>
 
-      <div className="space-y-4">
-        {sliderDefinitions.map((sliderItem) => {
-          const currentPercentage = roundToOneDecimal(priorities[sliderItem.key] * 100);
+      <div className="space-y-3.5">
+        {PRIORITY_DIMENSIONS.map((dimensionConfig) => {
+          const currentWeight = priorities[dimensionConfig.key];
+          const percentageDisplay = Math.round(currentWeight * 100);
 
           return (
-            <div key={sliderItem.key}>
-              <div className="flex items-center justify-between gap-2 text-sm font-medium text-slate-700">
-                <span>{sliderItem.label}</span>
-
-                <div className="flex items-center rounded-md border border-slate-300 bg-slate-50 px-2 py-0.5 focus-within:border-emerald-600 focus-within:bg-white focus-within:ring-1 focus-within:ring-emerald-600">
+            <div key={dimensionConfig.key}>
+              <div className="flex items-center justify-between gap-2 text-xs">
+                <span className="font-medium text-slate-700">{dimensionConfig.label}</span>
+                <div className="flex items-center gap-1.5">
                   <input
-                    type="text"
-                    inputMode="decimal"
-                    aria-label={`Porcentaje para ${sliderItem.label}`}
-                    value={
-                      focusedKey === sliderItem.key
-                        ? focusedDraft
-                        : formatRatioAsPercentageText(priorities[sliderItem.key])
-                    }
-                    onFocus={() => {
-                      setFocusedKey(sliderItem.key);
-                      setFocusedDraft(formatRatioAsPercentageText(priorities[sliderItem.key]));
-                    }}
+                    type="number"
+                    aria-label={`${dimensionConfig.label} weight`}
+                    min={0}
+                    max={1}
+                    step={0.05}
+                    value={currentWeight}
                     onChange={(changeEvent: React.ChangeEvent<HTMLInputElement>) =>
-                      handleManualInputChange(sliderItem.key, changeEvent.target.value)
+                      handleDimensionUpdate(
+                        dimensionConfig.key,
+                        Number(changeEvent.target.value)
+                      )
                     }
-                    onBlur={() => commitManualInput(sliderItem.key)}
-                    onKeyDown={(keyEvent: React.KeyboardEvent<HTMLInputElement>) => {
-                      if (keyEvent.key === 'Enter') {
-                        keyEvent.currentTarget.blur();
-                      }
-                    }}
-                    className="w-12 bg-transparent text-right font-mono text-xs font-semibold text-emerald-700 focus:outline-none"
+                    className="w-16 rounded border border-slate-300 bg-slate-50 px-1.5 py-0.5 text-right font-mono text-xs text-slate-800"
                   />
-                  <span className="ml-0.5 font-mono text-xs text-slate-500">%</span>
+                  <span className="w-9 text-right font-mono text-[11px] text-slate-500">
+                    {percentageDisplay}%
+                  </span>
                 </div>
               </div>
 
               <input
                 type="range"
                 min={0}
-                max={100}
-                step={0.1}
-                value={currentPercentage}
+                max={1}
+                step={0.05}
+                value={currentWeight}
                 onChange={(changeEvent: React.ChangeEvent<HTMLInputElement>) =>
-                  handleSliderChange(sliderItem.key, Number(changeEvent.target.value))
+                  handleDimensionUpdate(dimensionConfig.key, Number(changeEvent.target.value))
                 }
-                className="mt-1.5 h-2 w-full cursor-pointer accent-emerald-600"
+                className={`mt-1 h-2 w-full cursor-pointer ${dimensionConfig.accentClass}`}
               />
-              <p className="text-xs text-slate-400">{sliderItem.helperText}</p>
+              <p className="mt-0.5 text-[10px] text-slate-400">{dimensionConfig.hint}</p>
             </div>
           );
         })}

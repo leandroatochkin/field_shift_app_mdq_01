@@ -1,6 +1,6 @@
 /**
  * @file SimulationHistoryModal.tsx
- * @brief Modal interactivo para consultar, cargar, eliminar y comparar cara a cara simulaciones guardadas.
+ * @brief Interactive modal to inspect, load, delete, and compare saved simulations side-by-side.
  */
 
 import React, { useEffect, useState } from 'react';
@@ -9,7 +9,7 @@ import { type FieldLot, type StrategyEvaluation } from '../domain/types';
 import { type SavedSimulationRecord } from '../infrastructure/simulationHistoryRepository';
 
 /**
- * @brief Propiedades del componente SimulationHistoryModal.
+ * @brief Props for SimulationHistoryModal.
  */
 export interface SimulationHistoryModalProps {
   isOpen: boolean;
@@ -20,7 +20,7 @@ export interface SimulationHistoryModalProps {
 }
 
 /**
- * @brief Métricas consolidadas al horizonte final extraídas de la estrategia elegida en una simulación.
+ * @brief Consolidated terminal metrics extracted from the selected strategy in a saved record.
  */
 interface ExtractedRecordMetrics {
   chosenEvaluation: StrategyEvaluation | undefined;
@@ -34,16 +34,16 @@ interface ExtractedRecordMetrics {
 }
 
 /**
- * @brief Formatea una marca temporal ISO a fecha y hora legible local.
- * @param isoTimestamp Cadena de fecha en formato ISO-8601.
- * @returns Fecha y hora formateadas para lectura rápida.
+ * @brief Formats an ISO timestamp into a readable local date and time string.
+ * @param isoTimestamp ISO-8601 date string.
+ * @returns Formatted date/time label.
  */
 function formatSimulationDate(isoTimestamp: string): string {
   try {
     const parsedDate = new Date(isoTimestamp);
-    return parsedDate.toLocaleString('es-AR', {
+    return parsedDate.toLocaleString('en-US', {
+      month: 'short',
       day: '2-digit',
-      month: '2-digit',
       year: 'numeric',
       hour: '2-digit',
       minute: '2-digit',
@@ -54,9 +54,9 @@ function formatSimulationDate(isoTimestamp: string): string {
 }
 
 /**
- * @brief Extrae los indicadores finales de la estrategia elegida dentro de un registro guardado.
- * @param record Registro histórico de simulación.
- * @returns Objeto con puntajes, percentiles al Año 4, meses descubiertos y hectáreas totales.
+ * @brief Extracts Year 4 summary indicators for the chosen strategy inside a saved simulation.
+ * @param record Saved simulation snapshot.
+ * @returns Scores, Year 4 percentiles, bare months count, and total farm area.
  */
 function extractRecordSummaryMetrics(record: SavedSimulationRecord): ExtractedRecordMetrics {
   const chosenEvaluation =
@@ -90,12 +90,12 @@ function extractRecordSummaryMetrics(record: SavedSimulationRecord): ExtractedRe
 }
 
 /**
- * @brief Formatea la diferencia numérica entre dos escenarios con signo explícito y color semántico.
- * @param deltaValue Diferencia calculada (Escenario B menos Escenario A).
- * @param unitPrefix Prefijo de unidad opcional (ej. "USD ").
- * @param unitSuffix Sufijo de unidad opcional (ej. " mm").
- * @param lowerIsBetter Indica si una disminución representa una mejora agronómica (ej. meses desnudos).
- * @returns Elemento JSX estilizado con el delta formateado.
+ * @brief Renders a signed numeric delta badge with semantic color coding.
+ * @param deltaValue Numeric difference (Scenario B minus Scenario A).
+ * @param unitPrefix Optional unit prefix (e.g., "USD ").
+ * @param unitSuffix Optional unit suffix (e.g., " mm").
+ * @param lowerIsBetter Whether a reduction represents an agronomic improvement.
+ * @returns Styled JSX badge element.
  */
 function renderFormattedDeltaBadge(
   deltaValue: number,
@@ -104,7 +104,7 @@ function renderFormattedDeltaBadge(
   lowerIsBetter = false
 ): React.ReactElement {
   if (deltaValue === 0) {
-    return <span className="font-mono text-xs text-slate-400">Sin cambio (0)</span>;
+    return <span className="font-mono text-xs text-slate-400">No change (0)</span>;
   }
 
   const isPositiveChange = deltaValue > 0;
@@ -127,9 +127,9 @@ function renderFormattedDeltaBadge(
 }
 
 /**
- * @brief Resume los datos de laboratorio local cargados en los lotes de una simulación.
- * @param fieldLots Lotes pertenecientes a la simulación.
- * @returns Texto breve indicando cuántos lotes tienen Fósforo o pH calibrados.
+ * @brief Summarizes how many parcels include local soil lab calibration data.
+ * @param fieldLots Parcels belonging to the saved simulation.
+ * @returns Concise calibration status label.
  */
 function summarizeLabCalibration(fieldLots: FieldLot[]): string {
   const calibratedLots = fieldLots.filter(
@@ -139,13 +139,13 @@ function summarizeLabCalibration(fieldLots: FieldLot[]): string {
   );
 
   if (calibratedLots.length === 0) {
-    return 'Sin datos de laboratorio';
+    return 'No soil lab data';
   }
-  return `${calibratedLots.length}/${fieldLots.length} lotes calibrados`;
+  return `${calibratedLots.length}/${fieldLots.length} parcels calibrated`;
 }
 
 /**
- * @brief Subvista que renderiza la tabla comparativa cara a cara entre dos simulaciones seleccionadas.
+ * @brief Subview rendering a side-by-side comparison table between two selected simulations.
  */
 interface ScenarioDiffComparisonViewProps {
   baselineRecord: SavedSimulationRecord;
@@ -165,7 +165,6 @@ const ScenarioDiffComparisonView: React.FC<ScenarioDiffComparisonViewProps> = ({
   const metricsA = extractRecordSummaryMetrics(baselineRecord);
   const metricsB = extractRecordSummaryMetrics(candidateRecord);
 
-  // Unifica los nombres de lotes presentes en cualquiera de los dos escenarios
   const unifiedLotNames: string[] = [];
   [...baselineRecord.fieldLots, ...candidateRecord.fieldLots].forEach((lotItem) => {
     if (!unifiedLotNames.includes(lotItem.name)) {
@@ -175,18 +174,18 @@ const ScenarioDiffComparisonView: React.FC<ScenarioDiffComparisonViewProps> = ({
 
   return (
     <div className="space-y-4">
-      {/* Barra de navegación superior de la comparativa */}
+      {/* Top comparison navigation bar */}
       <div className="flex flex-wrap items-center justify-between gap-2 rounded-xl border border-slate-200 bg-slate-50 px-3.5 py-2.5">
         <button
           type="button"
           onClick={onExitComparison}
           className="rounded-lg border border-slate-300 bg-white px-2.5 py-1 text-xs font-semibold text-slate-700 hover:bg-slate-100"
         >
-          &larr; Volver al listado
+          &larr; Back to List
         </button>
 
         <span className="text-xs font-semibold text-slate-700">
-          Comparativa de Impacto (Escenario B vs. Escenario A)
+          Side-by-Side Impact Comparison (Scenario B vs. Scenario A)
         </span>
 
         <button
@@ -194,23 +193,23 @@ const ScenarioDiffComparisonView: React.FC<ScenarioDiffComparisonViewProps> = ({
           onClick={onSwapRecords}
           className="rounded-lg border border-sky-300 bg-sky-50 px-2.5 py-1 text-xs font-semibold text-sky-800 hover:bg-sky-100"
         >
-          Invertir A &harr; B
+          Swap A &harr; B
         </button>
       </div>
 
-      {/* Cabeceras de ambos escenarios */}
+      {/* Scenario headers */}
       <div className="grid grid-cols-1 gap-3 md:grid-cols-2">
         <div className="rounded-xl border border-slate-300 bg-slate-50/70 p-3">
           <div className="flex items-center justify-between">
             <span className="rounded bg-slate-700 px-2 py-0.5 font-mono text-[10px] font-bold text-white">
-              ESCENARIO A (REFERENCIA)
+              SCENARIO A (REFERENCE)
             </span>
             <button
               type="button"
               onClick={() => onLoadRecord(baselineRecord)}
               className="text-[11px] font-semibold text-emerald-700 hover:underline"
             >
-              Cargar A
+              Load A
             </button>
           </div>
           <h3 className="mt-1.5 text-sm font-bold text-slate-900">{baselineRecord.title}</h3>
@@ -222,14 +221,14 @@ const ScenarioDiffComparisonView: React.FC<ScenarioDiffComparisonViewProps> = ({
         <div className="rounded-xl border border-emerald-400 bg-emerald-50/50 p-3">
           <div className="flex items-center justify-between">
             <span className="rounded bg-emerald-700 px-2 py-0.5 font-mono text-[10px] font-bold text-white">
-              ESCENARIO B (COMPARADO)
+              SCENARIO B (COMPARED)
             </span>
             <button
               type="button"
               onClick={() => onLoadRecord(candidateRecord)}
               className="text-[11px] font-semibold text-emerald-700 hover:underline"
             >
-              Cargar B
+              Load B
             </button>
           </div>
           <h3 className="mt-1.5 text-sm font-bold text-slate-900">{candidateRecord.title}</h3>
@@ -239,20 +238,20 @@ const ScenarioDiffComparisonView: React.FC<ScenarioDiffComparisonViewProps> = ({
         </div>
       </div>
 
-      {/* Tabla de métricas consolidadas y diferencias netas */}
+      {/* Consolidated metrics delta table */}
       <div className="overflow-x-auto rounded-xl border border-slate-200 bg-white">
         <table className="w-full text-left text-xs">
           <thead className="border-b border-slate-200 bg-slate-50 text-slate-600">
             <tr>
-              <th className="px-3 py-2">Dimensión Evaluada</th>
-              <th className="px-3 py-2">Escenario A</th>
-              <th className="px-3 py-2">Escenario B</th>
-              <th className="px-3 py-2">Diferencia (B &minus; A)</th>
+              <th className="px-3 py-2">Evaluated Dimension</th>
+              <th className="px-3 py-2">Scenario A</th>
+              <th className="px-3 py-2">Scenario B</th>
+              <th className="px-3 py-2">Net Delta (B &minus; A)</th>
             </tr>
           </thead>
           <tbody className="divide-y divide-slate-100">
             <tr>
-              <td className="px-3 py-2 font-medium text-slate-700">Estrategia Elegida</td>
+              <td className="px-3 py-2 font-medium text-slate-700">Selected Strategy</td>
               <td className="px-3 py-2 text-slate-800">
                 {metricsA.chosenEvaluation?.strategyName ?? '—'}
               </td>
@@ -265,15 +264,15 @@ const ScenarioDiffComparisonView: React.FC<ScenarioDiffComparisonViewProps> = ({
             </tr>
 
             <tr>
-              <td className="px-3 py-2 font-medium text-slate-700">Escenario Climático</td>
+              <td className="px-3 py-2 font-medium text-slate-700">Climate Forcing</td>
               <td className="px-3 py-2 font-mono text-[11px] text-slate-600">
                 {baselineRecord.climatePerturbation.precipitationDeltaPercent >= 0 ? '+' : ''}
-                {baselineRecord.climatePerturbation.precipitationDeltaPercent}% lluvia / +
+                {baselineRecord.climatePerturbation.precipitationDeltaPercent}% rain / +
                 {baselineRecord.climatePerturbation.temperatureDeltaCelsius}°C
               </td>
               <td className="px-3 py-2 font-mono text-[11px] text-slate-600">
                 {candidateRecord.climatePerturbation.precipitationDeltaPercent >= 0 ? '+' : ''}
-                {candidateRecord.climatePerturbation.precipitationDeltaPercent}% lluvia / +
+                {candidateRecord.climatePerturbation.precipitationDeltaPercent}% rain / +
                 {candidateRecord.climatePerturbation.temperatureDeltaCelsius}°C
               </td>
               <td className="px-3 py-2">
@@ -281,25 +280,25 @@ const ScenarioDiffComparisonView: React.FC<ScenarioDiffComparisonViewProps> = ({
                   candidateRecord.climatePerturbation.precipitationDeltaPercent -
                     baselineRecord.climatePerturbation.precipitationDeltaPercent,
                   '',
-                  '% lluvia'
+                  '% rain'
                 )}
               </td>
             </tr>
 
             <tr>
-              <td className="px-3 py-2 font-medium text-slate-700">Ground-Truthing Local</td>
+              <td className="px-3 py-2 font-medium text-slate-700">Local Ground-Truthing</td>
               <td className="px-3 py-2 text-slate-600">
                 {summarizeLabCalibration(baselineRecord.fieldLots)}
               </td>
               <td className="px-3 py-2 text-slate-600">
                 {summarizeLabCalibration(candidateRecord.fieldLots)}
               </td>
-              <td className="px-3 py-2 text-[11px] text-slate-500">Fósforo / pH</td>
+              <td className="px-3 py-2 text-[11px] text-slate-500">Phosphorus / pH</td>
             </tr>
 
             <tr>
               <td className="px-3 py-2 font-medium text-slate-700">
-                Margen Bruto Año 4 · Piso Adverso (P10)
+                Year 4 Gross Margin · Downside (P10)
               </td>
               <td className="px-3 py-2 font-mono text-slate-800">
                 USD {metricsA.marginP10Usd.toLocaleString()}
@@ -314,7 +313,7 @@ const ScenarioDiffComparisonView: React.FC<ScenarioDiffComparisonViewProps> = ({
 
             <tr>
               <td className="px-3 py-2 font-medium text-slate-700">
-                Margen Bruto Año 4 · Mediana (P50)
+                Year 4 Gross Margin · Median (P50)
               </td>
               <td className="px-3 py-2 font-mono text-slate-800">
                 USD {metricsA.marginP50Usd.toLocaleString()}
@@ -329,7 +328,7 @@ const ScenarioDiffComparisonView: React.FC<ScenarioDiffComparisonViewProps> = ({
 
             <tr>
               <td className="px-3 py-2 font-medium text-slate-700">
-                Reserva Hídrica Residual Año 4 (P50)
+                Year 4 Residual Soil Moisture (P50)
               </td>
               <td className="px-3 py-2 font-mono text-slate-800">{metricsA.waterP50Mm} mm</td>
               <td className="px-3 py-2 font-mono text-slate-800">{metricsB.waterP50Mm} mm</td>
@@ -340,7 +339,7 @@ const ScenarioDiffComparisonView: React.FC<ScenarioDiffComparisonViewProps> = ({
 
             <tr>
               <td className="px-3 py-2 font-medium text-slate-700">
-                Salud Estructural de Suelo Año 4 (P50)
+                Year 4 Structural Soil Health (P50)
               </td>
               <td className="px-3 py-2 font-mono text-slate-800">
                 {metricsA.soilP50Pts >= 0 ? '+' : ''}
@@ -357,19 +356,19 @@ const ScenarioDiffComparisonView: React.FC<ScenarioDiffComparisonViewProps> = ({
 
             <tr>
               <td className="px-3 py-2 font-medium text-slate-700">
-                Meses Críticos de Suelo Desnudo
+                Critical Bare Soil Exposure
               </td>
               <td className="px-3 py-2 font-mono text-slate-800">
-                {metricsA.criticalBareMonthsCount} meses/año
+                {metricsA.criticalBareMonthsCount} mos/yr
               </td>
               <td className="px-3 py-2 font-mono text-slate-800">
-                {metricsB.criticalBareMonthsCount} meses/año
+                {metricsB.criticalBareMonthsCount} mos/yr
               </td>
               <td className="px-3 py-2">
                 {renderFormattedDeltaBadge(
                   metricsB.criticalBareMonthsCount - metricsA.criticalBareMonthsCount,
                   '',
-                  ' meses',
+                  ' mos',
                   true
                 )}
               </td>
@@ -378,10 +377,10 @@ const ScenarioDiffComparisonView: React.FC<ScenarioDiffComparisonViewProps> = ({
         </table>
       </div>
 
-      {/* Comparativa parcela por parcela de secuencias y química */}
+      {/* Parcel-by-parcel sequence and chemistry diff */}
       <div className="rounded-xl border border-slate-200 bg-white p-3.5">
         <h4 className="mb-2 text-xs font-bold uppercase tracking-wider text-slate-700">
-          Cambios por Lote (Secuencia 4 Campañas y Parámetros Locales)
+          Parcel-Level Changes (4-Season Sequence & Local Parameters)
         </h4>
         <div className="space-y-2.5">
           {unifiedLotNames.map((lotName) => {
@@ -398,7 +397,7 @@ const ScenarioDiffComparisonView: React.FC<ScenarioDiffComparisonViewProps> = ({
             const formatSequenceNames = (cropIds: string[]): string =>
               cropIds.length > 0
                 ? cropIds.map((cropId) => CROPS[cropId]?.name ?? cropId).join(' → ')
-                : 'Lote no presente';
+                : 'Parcel not present';
 
             const textSequenceA = formatSequenceNames(sequenceA);
             const textSequenceB = formatSequenceNames(sequenceB);
@@ -417,7 +416,7 @@ const ScenarioDiffComparisonView: React.FC<ScenarioDiffComparisonViewProps> = ({
                   <strong className="text-slate-800">{lotName}</strong>
                   {hasSequenceChanged && (
                     <span className="rounded bg-amber-100 px-1.5 py-0.5 text-[10px] font-semibold text-amber-900">
-                      Rotación modificada
+                      Sequence Modified
                     </span>
                   )}
                 </div>
@@ -452,9 +451,9 @@ const ScenarioDiffComparisonView: React.FC<ScenarioDiffComparisonViewProps> = ({
 };
 
 /**
- * @brief Renderiza el listado de simulaciones guardadas con selección para comparación cara a cara.
- * @param props Estado de apertura, listado de registros y callbacks de carga/eliminación.
- * @returns Elemento JSX del modal o null si está cerrado.
+ * @brief Renders the saved simulation history list with selection controls for side-by-side comparison.
+ * @param props Modal visibility state, saved records list, and load/delete callbacks.
+ * @returns JSX element of the modal or null when closed.
  */
 export const SimulationHistoryModal: React.FC<SimulationHistoryModalProps> = ({
   isOpen,
@@ -466,7 +465,6 @@ export const SimulationHistoryModal: React.FC<SimulationHistoryModalProps> = ({
   const [rawSelectedCompareIds, setRawSelectedCompareIds] = useState<string[]>([]);
   const [isCompareViewActive, setIsCompareViewActive] = useState<boolean>(false);
 
-  // Filtra identificadores seleccionados que sigan existiendo en el historial actual
   const selectedCompareIds = rawSelectedCompareIds.filter((selectedId) =>
     records.some((recordItem) => recordItem.id === selectedId)
   );
@@ -536,14 +534,14 @@ export const SimulationHistoryModal: React.FC<SimulationHistoryModalProps> = ({
         onClick={(clickEvent) => clickEvent.stopPropagation()}
         className="flex max-h-[88vh] w-full max-w-4xl flex-col overflow-hidden rounded-2xl border border-slate-200 bg-white shadow-2xl"
       >
-        {/* Cabecera */}
+        {/* Header */}
         <div className="flex items-center justify-between border-b border-slate-200 bg-slate-50 px-5 py-4">
           <div>
             <h2 id="history-modal-title" className="text-base font-bold text-slate-900">
-              Historial y Comparador de Simulaciones ({records.length})
+              Simulation History & Scenario Comparator ({records.length})
             </h2>
             <p className="text-xs text-slate-500">
-              Cargá un escenario anterior o seleccioná dos corridas para compararlas cara a cara.
+              Restore a previous scenario or select two runs to compare their outcomes side-by-side.
             </p>
           </div>
           <button
@@ -551,20 +549,20 @@ export const SimulationHistoryModal: React.FC<SimulationHistoryModalProps> = ({
             onClick={onClose}
             className="rounded-lg border border-slate-300 bg-white px-2.5 py-1 text-xs font-semibold text-slate-700 hover:bg-slate-100"
           >
-            Cerrar (Esc)
+            Close (Esc)
           </button>
         </div>
 
-        {/* Barra de estado del comparador cuando estamos en el listado */}
+        {/* Comparison Selection Bar */}
         {!canRenderComparison && records.length >= 2 && (
           <div className="flex flex-wrap items-center justify-between gap-2 border-b border-slate-200 bg-sky-50/80 px-5 py-2.5 text-xs">
             <span className="text-sky-950">
               {selectedCompareIds.length === 0 &&
-                'Marcá "Comparar" en 2 simulaciones para analizar sus diferencias.'}
+                'Click "+ Compare" on 2 saved simulations to analyze their differences.'}
               {selectedCompareIds.length === 1 &&
-                '1 simulación marcada (Escenario A). Elegí 1 más para comparar.'}
+                '1 simulation selected (Scenario A). Choose 1 more to compare.'}
               {selectedCompareIds.length === 2 &&
-                '2 simulaciones listas para comparar cara a cara.'}
+                '2 simulations ready for side-by-side comparison.'}
             </span>
 
             <div className="flex items-center gap-2">
@@ -577,7 +575,7 @@ export const SimulationHistoryModal: React.FC<SimulationHistoryModalProps> = ({
                   }}
                   className="rounded border border-slate-300 bg-white px-2 py-1 text-[11px] font-medium text-slate-600 hover:bg-slate-100"
                 >
-                  Limpiar selección
+                  Clear selection
                 </button>
               )}
               <button
@@ -586,13 +584,13 @@ export const SimulationHistoryModal: React.FC<SimulationHistoryModalProps> = ({
                 onClick={() => setIsCompareViewActive(true)}
                 className="rounded-lg bg-sky-600 px-3 py-1 text-xs font-semibold text-white shadow-xs transition hover:bg-sky-700 disabled:cursor-not-allowed disabled:opacity-40"
               >
-                Comparar Seleccionadas ({selectedCompareIds.length}/2)
+                Compare Selected ({selectedCompareIds.length}/2)
               </button>
             </div>
           </div>
         )}
 
-        {/* Cuerpo principal: Vista Comparativa o Listado de Registros */}
+        {/* Main Body: Side-by-Side Diff View or Saved List */}
         <div className="flex-1 space-y-3 overflow-y-auto p-5">
           {canRenderComparison && baselineCompareRecord && candidateCompareRecord ? (
             <ScenarioDiffComparisonView
@@ -604,12 +602,10 @@ export const SimulationHistoryModal: React.FC<SimulationHistoryModalProps> = ({
             />
           ) : records.length === 0 ? (
             <div className="rounded-xl border border-dashed border-slate-300 bg-slate-50 p-8 text-center">
-              <p className="text-sm font-semibold text-slate-700">
-                Todavía no hay simulaciones guardadas
-              </p>
+              <p className="text-sm font-semibold text-slate-700">No saved simulations yet</p>
               <p className="mt-1 text-xs text-slate-500">
-                Configurá tus lotes, ajustá las prioridades o el clima y presioná{' '}
-                <strong>&ldquo;Guardar Simulación&rdquo;</strong> en el tablero de resultados.
+                Configure your parcels, adjust priorities or climate sliders, and click{' '}
+                <strong>&ldquo;Save Simulation&rdquo;</strong> in the results dashboard.
               </p>
             </div>
           ) : (
@@ -643,13 +639,13 @@ export const SimulationHistoryModal: React.FC<SimulationHistoryModalProps> = ({
                         <h3 className="text-sm font-bold text-slate-900">{recordItem.title}</h3>
                         {isSelectedForCompare && (
                           <span className="rounded bg-sky-700 px-1.5 py-0.5 font-mono text-[10px] font-bold text-white">
-                            Escenario {selectionIndex === 0 ? 'A' : 'B'}
+                            Scenario {selectionIndex === 0 ? 'A' : 'B'}
                           </span>
                         )}
                       </div>
                       <p className="mt-0.5 font-mono text-[11px] text-slate-500">
                         {formatSimulationDate(recordItem.createdAtIso)} · {recordItem.regionName} (
-                        {recordItem.fieldLots.length} lotes · {summaryMetrics.totalAreaHa} ha)
+                        {recordItem.fieldLots.length} lots · {summaryMetrics.totalAreaHa} ha)
                       </p>
                     </div>
 
@@ -658,23 +654,23 @@ export const SimulationHistoryModal: React.FC<SimulationHistoryModalProps> = ({
                         <span className="rounded-full bg-amber-100 px-2 py-0.5 font-mono text-[10px] font-semibold text-amber-900">
                           What-If:{' '}
                           {recordItem.climatePerturbation.precipitationDeltaPercent >= 0 ? '+' : ''}
-                          {recordItem.climatePerturbation.precipitationDeltaPercent}% lluvia / +
+                          {recordItem.climatePerturbation.precipitationDeltaPercent}% rain / +
                           {recordItem.climatePerturbation.temperatureDeltaCelsius}°C
                         </span>
                       )}
                       {hasLocalLabData && (
                         <span className="rounded-full bg-sky-100 px-2 py-0.5 text-[10px] font-semibold text-sky-900">
-                          Con Lab. Local (P / pH)
+                          With Local Lab (P / pH)
                         </span>
                       )}
                     </div>
                   </div>
 
-                  {/* Resumen de la decisión tomada y métricas proyectadas */}
+                  {/* Chosen Strategy & Projected Metrics Summary */}
                   {summaryMetrics.chosenEvaluation && (
                     <div className="mt-3 flex flex-wrap items-center justify-between gap-3 rounded-lg bg-slate-50 px-3 py-2 text-xs">
                       <div>
-                        <span className="text-slate-500">Estrategia elegida: </span>
+                        <span className="text-slate-500">Selected strategy: </span>
                         <strong className="text-emerald-800">
                           {summaryMetrics.chosenEvaluation.strategyName}
                         </strong>{' '}
@@ -694,7 +690,7 @@ export const SimulationHistoryModal: React.FC<SimulationHistoryModalProps> = ({
                     </div>
                   )}
 
-                  {/* Acciones */}
+                  {/* Row Actions */}
                   <div className="mt-3 flex flex-wrap items-center justify-between gap-2">
                     {records.length >= 2 ? (
                       <button
@@ -707,8 +703,8 @@ export const SimulationHistoryModal: React.FC<SimulationHistoryModalProps> = ({
                         }`}
                       >
                         {isSelectedForCompare
-                          ? `✓ Seleccionada (${selectionIndex === 0 ? 'A' : 'B'})`
-                          : '+ Comparar'}
+                          ? `✓ Selected (${selectionIndex === 0 ? 'A' : 'B'})`
+                          : '+ Compare'}
                       </button>
                     ) : (
                       <span />
@@ -720,14 +716,14 @@ export const SimulationHistoryModal: React.FC<SimulationHistoryModalProps> = ({
                         onClick={() => onDeleteRecord(recordItem.id)}
                         className="rounded-lg border border-rose-200 bg-rose-50 px-2.5 py-1 text-xs font-medium text-rose-700 hover:bg-rose-100"
                       >
-                        Eliminar
+                        Delete
                       </button>
                       <button
                         type="button"
                         onClick={() => onLoadRecord(recordItem)}
                         className="rounded-lg bg-emerald-600 px-3 py-1 text-xs font-semibold text-white shadow-xs hover:bg-emerald-700"
                       >
-                        Cargar en el Tablero
+                        Load into Dashboard
                       </button>
                     </div>
                   </div>

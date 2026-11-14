@@ -1,51 +1,86 @@
+/**
+ * @file strategies.ts
+ * @brief Multi-field crop rotation strategies evaluated against baseline farmer practices.
+ */
+
 import { type FieldLot } from './types';
 
+/**
+ * @brief Contract implemented by every rotation strategy evaluated by the DSS engine.
+ */
 export interface RotationStrategy {
   id: string;
   name: string;
   description: string;
-  generateLotSequence(lot: FieldLot, horizonYears: number): string[];
+  generateLotSequence: (fieldLot: FieldLot, horizonYears: number) => string[];
 }
 
+/**
+ * @brief Repeats the farmer's historical 3-year crop rotation cyclically as a reference baseline.
+ */
 export class BaselineStrategy implements RotationStrategy {
-  id = 'baseline';
-  name = 'Rotación Actual (Línea Base)';
-  description = 'Mantiene el esquema histórico declarado por el productor en cada lote.';
+  public readonly id = 'baseline';
+  public readonly name = 'Baseline (Current Rotation)';
+  public readonly description =
+    'Continues the current historical sequence per parcel without introducing cover crops or soil-specific adjustments.';
 
-  generateLotSequence(lot: FieldLot, horizonYears: number): string[] {
-    const seq: string[] = [];
-    for (let i = 0; i < horizonYears; i++) {
-      seq.push(lot.currentRotation[i % lot.currentRotation.length] || 'soybean');
-    }
-    return seq;
+  public generateLotSequence(fieldLot: FieldLot, horizonYears: number): string[] {
+    const basePattern =
+      fieldLot.currentRotation.length > 0
+        ? fieldLot.currentRotation
+        : ['soybean', 'corn', 'soybean'];
+
+    return Array.from(
+      { length: horizonYears },
+      (_unusedItem, yearIndex) => basePattern[yearIndex % basePattern.length]
+    );
   }
 }
 
+/**
+ * @brief Assigns drought- and heat-tolerant crops to sandy/degraded soils while maximizing deep loam potential.
+ */
 export class WaterResilientStrategy implements RotationStrategy {
-  id = 'water_resilient';
-  name = 'Resiliencia Hídrica (Bajo Riesgo)';
-  description = 'Asigna cultivos rústicos en lomas/suelos arenosos y reserva gramíneas exigentes para lotes con mejor perfil hídrico.';
+  public readonly id = 'water_resilient';
+  public readonly name = 'Water-Resilient Rotation';
+  public readonly description =
+    'Matches crop water demand to parcel soil texture: sorghum and sunflower on ridges, corn and wheat on deep loams.';
 
-  generateLotSequence(lot: FieldLot, horizonYears: number): string[] {
-    const isFragile = lot.soilType === 'sandy' || lot.soilType === 'degraded' || lot.initialMoistureMm < 90;
-    const template = isFragile
-      ? ['sorghum', 'sunflower', 'wheat']
-      : ['wheat', 'soybean', 'corn'];
+  public generateLotSequence(fieldLot: FieldLot, horizonYears: number): string[] {
+    const isLowRetentionSoil =
+      fieldLot.soilType === 'sandy' || fieldLot.soilType === 'degraded';
 
-    return Array.from({ length: horizonYears }, (_, i) => template[i % template.length]);
+    const adaptiveSequence = isLowRetentionSoil
+      ? ['sorghum', 'sunflower', 'wheat', 'soybean']
+      : ['corn', 'soybean', 'wheat', 'sunflower'];
+
+    return Array.from(
+      { length: horizonYears },
+      (_unusedItem, yearIndex) => adaptiveSequence[yearIndex % adaptiveSequence.length]
+    );
   }
 }
 
+/**
+ * @brief Integrates winter legume-grass cover crops to eliminate bare soil windows and fix biological nitrogen.
+ */
 export class RegenerativeStrategy implements RotationStrategy {
-  id = 'regenerative';
-  name = 'Regenerativa y Balance de Carbono';
-  description = 'Alterna familias botánicas e incorpora cultivos de servicio para fijar nitrógeno y eliminar suelo desnudo.';
+  public readonly id = 'regenerative';
+  public readonly name = 'Regenerative & Soil Cover';
+  public readonly description =
+    'Introduces Vetch + Rye cover crops before extractive cereals to build protective residue, fix nitrogen, and prevent erosion.';
 
-  generateLotSequence(lot: FieldLot, horizonYears: number): string[] {
-    const template = lot.soilType === 'degraded'
-      ? ['vetch_rye', 'corn', 'soybean']
-      : ['wheat', 'vetch_rye', 'corn'];
+  public generateLotSequence(fieldLot: FieldLot, horizonYears: number): string[] {
+    const isLowRetentionSoil =
+      fieldLot.soilType === 'sandy' || fieldLot.soilType === 'degraded';
 
-    return Array.from({ length: horizonYears }, (_, i) => template[i % template.length]);
+    const regenerativeSequence = isLowRetentionSoil
+      ? ['vetch_rye', 'sorghum', 'sunflower', 'wheat']
+      : ['vetch_rye', 'corn', 'soybean', 'wheat'];
+
+    return Array.from(
+      { length: horizonYears },
+      (_unusedItem, yearIndex) => regenerativeSequence[yearIndex % regenerativeSequence.length]
+    );
   }
 }

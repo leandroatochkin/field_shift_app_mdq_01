@@ -1,6 +1,6 @@
 /**
  * @file simulator.ts
- * @brief Motor puro de simulación agro-hidrológica multicampo con perturbación climática, química edáfica e incertidumbre.
+ * @brief Pure multi-field agro-hydrological simulation engine with climate perturbation, soil chemistry, and uncertainty.
  */
 
 import { CROPS, SOIL_RETENTION_FACTOR } from './crops';
@@ -15,22 +15,22 @@ import {
   type UncertaintyBand,
 } from './types';
 
-/** @brief Área nativa aproximada de un píxel del satélite NASA SMAP (9 km x 9 km). */
+/** @brief Approximate native footprint of a NASA SMAP pixel (9 km x 9 km). */
 const SMAP_PIXEL_AREA_HECTARES = 8100;
 
-/** @brief Umbral mínimo de hectáreas del establecimiento antes de emitir alerta de resolución espacial. */
+/** @brief Minimum farm area threshold before emitting a sub-pixel spatial uncertainty warning. */
 const SPATIAL_CONFIDENCE_THRESHOLD_HECTARES = 150;
 
-/** @brief Escenario climático neutro por defecto (sin perturbación sobre la serie histórica). */
+/** @brief Default neutral climate scenario (no perturbation applied to historical NASA series). */
 const DEFAULT_CLIMATE_PERTURBATION: ClimateScenarioPerturbation = {
   precipitationDeltaPercent: 0,
   temperatureDeltaCelsius: 0,
 };
 
 /**
- * @brief Calcula los percentiles P10, P50 y P90 a partir de una muestra de simulaciones climáticas.
- * @param sampleValues Arreglo numérico con los resultados obtenidos en cada año histórico.
- * @returns Banda de incertidumbre con escenarios adverso (P10), mediano (P50) y favorable (P90).
+ * @brief Computes P10, P50, and P90 percentiles from an array of historical climate simulation outcomes.
+ * @param sampleValues Numeric array of outcomes obtained across historical seasons.
+ * @returns Uncertainty band containing downside (P10), median (P50), and upside (P90) scenarios.
  */
 function computeUncertaintyPercentiles(sampleValues: number[]): UncertaintyBand {
   if (sampleValues.length === 0) {
@@ -57,10 +57,10 @@ function computeUncertaintyPercentiles(sampleValues: number[]): UncertaintyBand 
 }
 
 /**
- * @brief Aplica los deslizadores de escenario climático ("What-If") sobre un año histórico real.
- * @param historicalRecord Registro climático base de NASA POWER.
- * @param perturbation Variación porcentual de lluvia e incremento térmico en °C.
- * @returns Registro climático perturbado listo para simular sensibilidad al cambio climático.
+ * @brief Applies interactive "What-If" climate scenario sliders to a real historical NASA POWER season.
+ * @param historicalRecord Baseline NASA POWER annual climate record.
+ * @param perturbation Percentage precipitation delta and temperature warming in °C.
+ * @returns Perturbed climate record for sensitivity testing.
  */
 function applyClimatePerturbation(
   historicalRecord: ClimateYear,
@@ -72,11 +72,9 @@ function applyClimatePerturbation(
     Math.round(historicalRecord.growingSeasonPrecipMm * precipitationMultiplier)
   );
 
-  // Cada +1°C desplaza la cola superior térmica sumando ~4.5 días adicionales > 34°C
   const extraHeatStressDays = Math.round(perturbation.temperatureDeltaCelsius * 4.5);
   const perturbedHeatDays = Math.max(0, historicalRecord.heatStressDays + extraHeatStressDays);
 
-  // El calentamiento reduce levemente la frecuencia de heladas tardías/tempranas
   const reducedFrostDays = Math.round(perturbation.temperatureDeltaCelsius * 2);
   const perturbedFrostDays = Math.max(0, historicalRecord.frostRiskDays - reducedFrostDays);
 
@@ -89,11 +87,11 @@ function applyClimatePerturbation(
 }
 
 /**
- * @brief Calcula la proporción mensual (Ene–Dic) de superficie del establecimiento sin cobertura viva.
- * @param fieldLots Lotes que integran el establecimiento.
- * @param lotAssignments Secuencia de cultivos asignada a cada lote.
- * @param totalAreaHa Superficie total del establecimiento en hectáreas.
- * @returns Arreglo de 12 números (0 a 1) indicando exposición de suelo desnudo por mes.
+ * @brief Computes the monthly fraction (Jan–Dec) of farm area left without active living cover.
+ * @param fieldLots Parcels composing the farm portfolio.
+ * @param lotAssignments Assigned crop sequences per parcel.
+ * @param totalAreaHa Total farm area in hectares.
+ * @returns Array of 12 ratios (0 to 1) indicating bare soil exposure per month.
  */
 function computeMonthlyBareSoilProfile(
   fieldLots: FieldLot[],
@@ -126,10 +124,10 @@ function computeMonthlyBareSoilProfile(
 }
 
 /**
- * @brief Calcula el factor de ajuste por química edáfica local (Fósforo y pH) cuando está disponible.
- * @param fieldLot Lote evaluado con sus posibles datos de laboratorio.
- * @param currentCrop Especificación del cultivo activo en la campaña.
- * @returns Multiplicador agronómico (1.0 si no hay restricciones o si no se cargaron datos).
+ * @brief Computes a yield multiplier from local soil chemistry data (Phosphorus and pH) when provided.
+ * @param fieldLot Evaluated parcel with optional laboratory test values.
+ * @param currentCrop Active crop specification for the simulated season.
+ * @returns Agronomic multiplier (1.0 when optimal or when no lab data was entered).
  */
 function computeSoilChemistryMultiplier(
   fieldLot: FieldLot,
@@ -142,7 +140,6 @@ function computeSoilChemistryMultiplier(
 
   let chemistryMultiplier = 1.0;
 
-  // Restricción por Fósforo disponible bajo (< 15 ppm Bray-1)
   if (typeof labData.phosphorusPpm === 'number' && labData.phosphorusPpm < 15) {
     const isHighPhosphorusDemand =
       currentCrop.family === 'legume' ||
@@ -151,7 +148,6 @@ function computeSoilChemistryMultiplier(
     chemistryMultiplier *= isHighPhosphorusDemand ? 0.85 : 0.92;
   }
 
-  // Restricción por pH fuera de rango neutro (6.0 - 7.5)
   if (typeof labData.phLevel === 'number') {
     if (
       labData.phLevel < 5.6 &&
@@ -167,7 +163,7 @@ function computeSoilChemistryMultiplier(
 }
 
 /**
- * @brief Resultado de auditar los datos químicos locales (Fósforo y pH) de toda la cartera de lotes.
+ * @brief Result of auditing local soil chemistry inputs (Phosphorus and pH) across the farm portfolio.
  */
 interface PortfolioChemistryAudit {
   chemistryAlerts: string[];
@@ -177,9 +173,9 @@ interface PortfolioChemistryAudit {
 }
 
 /**
- * @brief Inspecciona los análisis de laboratorio cargados en cada lote y genera alertas agronómicas.
- * @param fieldLots Lotes que integran el establecimiento multicampo.
- * @returns Alertas de deficiencia/toxicidad química y estado de cobertura de muestreo.
+ * @brief Inspects optional soil lab records across all parcels and generates agronomic warnings.
+ * @param fieldLots Parcels composing the multi-field portfolio.
+ * @returns Nutrient/pH alerts and sampling coverage status.
  */
 function auditPortfolioSoilChemistry(fieldLots: FieldLot[]): PortfolioChemistryAudit {
   const chemistryAlerts: string[] = [];
@@ -197,9 +193,9 @@ function auditPortfolioSoilChemistry(fieldLots: FieldLot[]): PortfolioChemistryA
     if (isMissingPhosphorus || isMissingPh) {
       const missingFieldsLabel =
         isMissingPhosphorus && isMissingPh
-          ? 'Fósforo y pH'
+          ? 'Phosphorus & pH'
           : isMissingPhosphorus
-            ? 'Fósforo'
+            ? 'Phosphorus'
             : 'pH';
       lotsMissingLabData.push(`${currentLot.name} (${missingFieldsLabel})`);
     }
@@ -207,7 +203,7 @@ function auditPortfolioSoilChemistry(fieldLots: FieldLot[]): PortfolioChemistryA
     if (typeof phosphorusPpm === 'number' && phosphorusPpm < 15) {
       hasLowPhosphorusLot = true;
       chemistryAlerts.push(
-        `Déficit crítico de Fósforo en ${currentLot.name} (${phosphorusPpm} ppm < 15 ppm umbral): penaliza nodulación de leguminosas/vicia (-15%) y rinde de trigo (-15%).`
+        `Critical Phosphorus deficit in ${currentLot.name} (${phosphorusPpm} ppm < 15 ppm threshold): penalizes legume/vetch nodulation (-15%) and wheat yield (-15%).`
       );
     }
 
@@ -215,11 +211,11 @@ function auditPortfolioSoilChemistry(fieldLots: FieldLot[]): PortfolioChemistryA
       if (phLevel < 5.6) {
         hasAcidicLot = true;
         chemistryAlerts.push(
-          `Acidez edáfica en ${currentLot.name} (pH ${phLevel} < 5.6): inhibe fijación biológica de nitrógeno en soja y vicia (-16%).`
+          `Soil acidity in ${currentLot.name} (pH ${phLevel} < 5.6): inhibits biological nitrogen fixation in soybean and vetch (-16%).`
         );
       } else if (phLevel > 7.8) {
         chemistryAlerts.push(
-          `Alcalinidad edáfica en ${currentLot.name} (pH ${phLevel} > 7.8): reduce disponibilidad de micronutrientes en maíz (-15%).`
+          `Soil alkalinity in ${currentLot.name} (pH ${phLevel} > 7.8): reduces micronutrient availability in corn (-15%).`
         );
       }
     }
@@ -227,8 +223,8 @@ function auditPortfolioSoilChemistry(fieldLots: FieldLot[]): PortfolioChemistryA
 
   const missingLabMessage =
     lotsMissingLabData.length === 0
-      ? 'Calibración química completa: todos los lotes tienen Fósforo y pH cargados localmente.'
-      : `Sin dato satelital de Fósforo/pH en: ${lotsMissingLabData.join(', ')} (el modelo asume rango neutro por defecto).`;
+      ? 'Local chemistry calibrated: all parcels include ground-truthed Phosphorus and pH values.'
+      : `No satellite data for Phosphorus/pH in: ${lotsMissingLabData.join(', ')} (model assumes neutral baseline range).`;
 
   return {
     chemistryAlerts,
@@ -239,7 +235,7 @@ function auditPortfolioSoilChemistry(fieldLots: FieldLot[]): PortfolioChemistryA
 }
 
 /**
- * @brief Resultado biofísico y económico de simular un lote individual durante una campaña.
+ * @brief Biophysical and economic outcome of simulating a single parcel over one season.
  */
 interface SingleLotYearOutcome {
   waterBalanceMm: number;
@@ -248,14 +244,13 @@ interface SingleLotYearOutcome {
 }
 
 /**
- * @brief Simula el balance hídrico, térmico, químico, nutricional y económico de un lote en una campaña.
- * @param fieldLot Lote agrícola evaluado.
- * @param currentCropId Identificador del cultivo sembrado en la campaña actual.
- * @param previousCropId Identificador del cultivo antecesor inmediato (null si no existe).
- * @param climateRecord Registro meteorológico anual (histórico o perturbado).
- * @param carryOverMoistureMm Humedad inicial disponible en el perfil del suelo (mm).
- * @returns Métricas resultantes del lote para esa campaña.
- * @remarks Incorpora penalización por monocultivo (Crookston et al., 1991), estrés térmico >34°C (FAO-56) y restricciones por Fósforo/pH.
+ * @brief Simulates water balance, thermal/frost stress, soil chemistry, and gross margin for one parcel-year.
+ * @param fieldLot Evaluated agricultural parcel.
+ * @param currentCropId Active crop identifier for the season.
+ * @param previousCropId Preceding crop identifier (null if unavailable).
+ * @param climateRecord Annual weather forcing record (historical or perturbed).
+ * @param carryOverMoistureMm Initial root-zone soil moisture (mm).
+ * @returns Resulting parcel metrics for that season.
  */
 function simulateSingleLotYear(
   fieldLot: FieldLot,
@@ -327,14 +322,14 @@ function simulateSingleLotYear(
 }
 
 /**
- * @brief Evalúa estrategias de rotación sobre toda la cartera de lotes bajo escenarios climáticos y químicos.
- * @param fieldLots Lista de lotes que conforman el establecimiento multicampo.
- * @param climateHistory Serie histórica de campañas climáticas de NASA POWER.
- * @param strategies Estrategias de rotación candidatas a comparar.
- * @param priorities Ponderación de objetivos definida por el agricultor.
- * @param scenarioPerturbation Perturbación opcional de lluvia y temperatura ("What-If").
- * @param horizonYears Horizonte temporal de proyección en años (por defecto 4 campañas).
- * @returns Evaluaciones completas con trayectorias P10/P50/P90, cobertura mensual, alertas químicas y vacíos de información.
+ * @brief Evaluates candidate rotation strategies across a multi-field portfolio under climate uncertainty.
+ * @param fieldLots List of parcels composing the farm portfolio.
+ * @param climateHistory Historical NASA POWER climate series.
+ * @param strategies Candidate rotation strategies to compare.
+ * @param priorities Farmer objective weights.
+ * @param scenarioPerturbation Optional "What-If" precipitation and temperature perturbation.
+ * @param horizonYears Projection horizon in years (defaults to 4 seasons).
+ * @returns Full strategy evaluations with P10/P50/P90 trajectories, monthly bare soil, and information gaps.
  */
 export function evaluatePortfolioStrategies(
   fieldLots: FieldLot[],
@@ -355,7 +350,7 @@ export function evaluatePortfolioStrategies(
 
   const spatialUncertaintyWarning =
     totalEstablishmentAreaHa < SPATIAL_CONFIDENCE_THRESHOLD_HECTARES
-      ? `Incertidumbre espacial: los lotes suman ${totalEstablishmentAreaHa} ha frente a píxeles NASA SMAP de ~${SMAP_PIXEL_AREA_HECTARES} ha y grilla NASA POWER de ~50 km. Validar humedad y heladas en lomas y bajos.`
+      ? `Spatial scale uncertainty: parcels total ${totalEstablishmentAreaHa} ha vs. ~${SMAP_PIXEL_AREA_HECTARES} ha NASA SMAP pixels and ~50 km NASA POWER grid cells. Validate moisture and frost risk across local ridges and lowlands.`
       : null;
 
   const chemistryAudit = auditPortfolioSoilChemistry(fieldLots);
@@ -455,18 +450,18 @@ export function evaluatePortfolioStrategies(
     const cons: string[] = [];
     const informationGaps: string[] = [
       chemistryAudit.missingLabMessage,
-      'El modelo no detecta compactación subsuperficial ni banco local de malezas resistentes (requiere recorrida a campo).',
+      'Satellites cannot detect subsurface soil compaction or local herbicide-resistant weed seedbanks (field scouting required).',
     ];
 
     if (chemistryAudit.hasLowPhosphorusLot) {
       cons.push(
-        'Requiere fertilización fosfatada de reposición en lotes con < 15 ppm para sostener el rinde de leguminosas y trigo.'
+        'Requires starter phosphorus replenishment on parcels below 15 ppm to sustain legume and wheat yields.'
       );
     }
 
     if (chemistryAudit.hasAcidicLot) {
       cons.push(
-        'La acidez detectada (pH < 5.6) limita la fijación de nitrógeno; evaluar encalado o cultivos tolerantes.'
+        'Detected soil acidity (pH < 5.6) limits biological nitrogen fixation; evaluate agricultural liming or tolerant species.'
       );
     }
 
@@ -475,13 +470,13 @@ export function evaluatePortfolioStrategies(
     ).length;
 
     if (evaluation.strategyId === baselineEvaluation.strategyId) {
-      pros.push('Sin curva de aprendizaje ni cambios en logística o maquinaria actual.');
+      pros.push('Zero learning curve and no changes to current machinery or logistics.');
       cons.push(
-        `Alta exposición en años secos/heladas (P10 cae a USD ${finalYearMetrics.grossMarginTotalUsd.p10.toLocaleString()}).`
+        `High downside exposure in drought/frost years (P10 drops to USD ${finalYearMetrics.grossMarginTotalUsd.p10.toLocaleString()}).`
       );
       if (highBareMonthsCount >= 5) {
         cons.push(
-          `Deja el suelo descubierto ${highBareMonthsCount} meses al año, elevando el riesgo de erosión y evaporación.`
+          `Leaves soil uncovered for ${highBareMonthsCount} months per year, increasing erosion and evaporation risk.`
         );
       }
     } else {
@@ -494,17 +489,17 @@ export function evaluatePortfolioStrategies(
 
       if (floorProtectionDeltaUsd > 0) {
         pros.push(
-          `Protege el piso en años adversos: +USD ${floorProtectionDeltaUsd.toLocaleString()} en percentil P10.`
+          `Protects downside floor in adverse seasons: +USD ${floorProtectionDeltaUsd.toLocaleString()} at P10.`
         );
       }
       if (soilImprovementDelta > 0) {
         pros.push(
-          `Mejora cobertura y balance estructural de suelo (+${soilImprovementDelta} pts vs. línea base).`
+          `Improves residue cover and structural soil balance (+${soilImprovementDelta} pts vs. baseline).`
         );
       }
       if (ceilingSacrificeDeltaUsd < 0) {
         cons.push(
-          `Resigna techo de ganancia en años muy húmedos (USD ${Math.abs(ceilingSacrificeDeltaUsd).toLocaleString()} menos en P90).`
+          `Trades off upside ceiling in very wet seasons (USD ${Math.abs(ceilingSacrificeDeltaUsd).toLocaleString()} less at P90).`
         );
       }
 
@@ -512,9 +507,9 @@ export function evaluatePortfolioStrategies(
         sequence.includes('vetch_rye')
       );
       if (usesCoverCrops) {
-        cons.push('Requiere inversión directa en cultivos de servicio sin cosecha comercial.');
+        cons.push('Requires upfront seed/termination investment in non-harvested cover crops.');
         informationGaps.push(
-          'Definir fecha exacta de secado/rolado de Vicia + Centeno según pronóstico local para no consumir agua del maíz siguiente.'
+          'Calibrate exact Vetch + Rye termination date against local short-term forecast to avoid depleting moisture for following corn.'
         );
       }
     }

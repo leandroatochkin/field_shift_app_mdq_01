@@ -1,6 +1,6 @@
 /**
  * @file FieldMap.tsx
- * @brief Mapa satelital interactivo multicampo con creación explícita por botón, capa SMAP, rotación y escalado.
+ * @brief Interactive multi-field satellite map with explicit lot creation, NASA SMAP overlay, rotation, and scaling.
  */
 
 import { divIcon, type DragEndEvent, type LeafletEvent } from 'leaflet';
@@ -30,7 +30,7 @@ import {
 import { type FieldLot, type SoilType } from '../domain/types';
 
 /**
- * @brief Propiedades del componente FieldMap.
+ * @brief Props for FieldMap.
  */
 export interface FieldMapProps {
   fieldLots: FieldLot[];
@@ -43,33 +43,33 @@ export interface FieldMapProps {
   onDeleteLot?: (lotIdToRemove: string) => void;
 }
 
-/** @brief Estados de interacción del cursor sobre el mapa satelital. */
+/** @brief Cursor interaction states over the satellite map. */
 type MapInteractionMode = 'inspect' | 'place_new_lot' | 'move_active_lot';
 
-/** @brief Etiquetas legibles para los tipos de suelo agronómicos. */
+/** @brief Human-readable agronomic soil texture labels. */
 const SOIL_TYPE_LABELS: Record<SoilType, string> = {
-  sandy: 'Loma Arenosa (Baja retención)',
-  loam: 'Franco Profundo (Alta retención)',
-  clay: 'Arcilloso (Riesgo encharcamiento)',
-  degraded: 'Degradado / Baja Materia Orgánica',
+  sandy: 'Sandy Ridge (Low retention)',
+  loam: 'Deep Loam (High retention)',
+  clay: 'Clay (Waterlogging risk)',
+  degraded: 'Degraded / Low Organic Matter',
 };
 
-/** @brief Etiquetas cortas para las unidades de superficie. */
+/** @brief Area measurement unit labels. */
 const AREA_UNIT_LABELS: Record<AreaMeasurementUnit, string> = {
-  ha: 'Hectáreas (ha)',
-  m2: 'Metros² (m²)',
-  km2: 'Kilómetros² (km²)',
+  ha: 'Hectares (ha)',
+  m2: 'Square Meters (m²)',
+  km2: 'Square Kilometers (km²)',
 };
 
-/** @brief Servicio gratuito de imágenes satelitales globales de alta resolución. */
+/** @brief Global high-resolution satellite imagery tile service. */
 const SATELLITE_TILE_URL =
   'https://server.arcgisonline.com/ArcGIS/rest/services/World_Imagery/MapServer/tile/{z}/{y}/{x}';
 
-/** @brief Capa transparente de referencia de rutas y localidades. */
+/** @brief Transparent boundaries and places reference layer. */
 const REFERENCE_LABELS_TILE_URL =
   'https://services.arcgisonline.com/ArcGIS/rest/services/Reference/World_Boundaries_and_Places/MapServer/tile/{z}/{y}/{x}';
 
-/** @brief Ícono visual para las esquinas arrastrables de redimensionado. */
+/** @brief Draggable corner handle icon for parcel resizing. */
 const CORNER_RESIZE_ICON = divIcon({
   className: 'parcel-corner-handle',
   html: '<div style="width:12px;height:12px;background:#ffffff;border:2px solid #0f172a;border-radius:2px;cursor:nwse-resize;box-shadow:0 1px 3px rgba(0,0,0,0.6);"></div>',
@@ -77,7 +77,7 @@ const CORNER_RESIZE_ICON = divIcon({
   iconAnchor: [6, 6],
 });
 
-/** @brief Ícono visual para la manija superior de rotación del potrero. */
+/** @brief Draggable top handle icon for parcel rotation. */
 const ROTATION_HANDLE_ICON = divIcon({
   className: 'parcel-rotation-handle',
   html: '<div style="width:14px;height:14px;background:#10b981;border:2px solid #ffffff;border-radius:9999px;cursor:grab;box-shadow:0 1px 4px rgba(0,0,0,0.7);"></div>',
@@ -86,11 +86,11 @@ const ROTATION_HANDLE_ICON = divIcon({
 });
 
 /**
- * @brief Resuelve los colores de borde y relleno del polígono según la capa activa.
- * @param fieldLot Lote a representar en el mapa.
- * @param showSmapOverlay Indica si se visualiza humedad satelital SMAP o tipo de suelo.
- * @param isSelected Indica si el lote está actualmente seleccionado por el usuario.
- * @returns Configuración de estilo compatible con Leaflet PathOptions.
+ * @brief Resolves polygon border and fill colors according to the active map layer.
+ * @param fieldLot Parcel to render on the map.
+ * @param showSmapOverlay Whether NASA SMAP moisture or local soil texture is active.
+ * @param isSelected Whether the parcel is currently selected.
+ * @returns Leaflet PathOptions style configuration.
  */
 function resolvePolygonStyleOptions(
   fieldLot: FieldLot,
@@ -126,7 +126,7 @@ function resolvePolygonStyleOptions(
 }
 
 /**
- * @brief Subcomponente interno de Leaflet que escucha clics explícitos y rastrea el centro actual de la cámara.
+ * @brief Internal Leaflet bridge capturing explicit placement clicks and tracking camera center.
  */
 interface MapEventsBridgeProps {
   isPlacementActive: boolean;
@@ -161,7 +161,7 @@ const MapEventsBridge: React.FC<MapEventsBridgeProps> = ({
 };
 
 /**
- * @brief Subcomponente interno que sincroniza el centro de cámara y recalcula el tamaño al alternar pantalla completa.
+ * @brief Internal controller synchronizing camera flyTo and invalidating map size on fullscreen toggle.
  */
 interface MapViewportControllerProps {
   targetCenter: [number, number];
@@ -189,9 +189,9 @@ const MapViewportController: React.FC<MapViewportControllerProps> = ({
 };
 
 /**
- * @brief Renderiza el mapa satelital multicampo con creación protegida por botón, capa SMAP y edición geométrica.
- * @param props Estado de la cartera de lotes, coordenadas de cámara y manejadores de edición.
- * @returns Elemento JSX con el visor satelital interactivo y controles de parcela.
+ * @brief Renders the multi-field satellite map with button-gated lot creation, SMAP footprint, and parcel editor.
+ * @param props Portfolio parcels, viewport center, and parcel mutation callbacks.
+ * @returns JSX element containing the interactive satellite viewer and parcel inspector.
  */
 export const FieldMap: React.FC<FieldMapProps> = ({
   fieldLots,
@@ -347,11 +347,11 @@ export const FieldMap: React.FC<FieldMapProps> = ({
       <div className="mb-3 flex flex-wrap items-center justify-between gap-2">
         <div>
           <h2 className="text-base font-semibold text-slate-800">
-            Mapa Satelital Multicampo ({fieldLots.length}/4 lotes · {totalHectares} ha)
+            Multi-Field Satellite Map ({fieldLots.length}/4 lots · {totalHectares} ha)
           </h2>
           <p className="text-xs text-slate-500">
-            Navegá libremente por el satélite; usá los botones superiores para crear o reubicar
-            lotes sin clics accidentales.
+            Pan freely across satellite imagery; use top buttons to create or relocate parcels
+            without accidental clicks.
           </p>
         </div>
 
@@ -365,7 +365,7 @@ export const FieldMap: React.FC<FieldMapProps> = ({
                 : 'bg-emerald-700 text-white shadow-sm'
             }`}
           >
-            {showSmapLayer ? 'Capa NASA SMAP: ON' : 'Capa Tipo de Suelo: ON'}
+            {showSmapLayer ? 'NASA SMAP Layer: ON' : 'Soil Texture Layer: ON'}
           </button>
 
           {canAddMoreLots && (
@@ -382,7 +382,7 @@ export const FieldMap: React.FC<FieldMapProps> = ({
                   : 'bg-emerald-600 text-white hover:bg-emerald-700'
               }`}
             >
-              {effectiveInteractionMode === 'place_new_lot' ? 'Cancelar Creación' : '+ Nuevo Lote'}
+              {effectiveInteractionMode === 'place_new_lot' ? 'Cancel Creation' : '+ New Lot'}
             </button>
           )}
 
@@ -401,8 +401,8 @@ export const FieldMap: React.FC<FieldMapProps> = ({
               }`}
             >
               {effectiveInteractionMode === 'move_active_lot'
-                ? 'Cancelar Reubicación'
-                : 'Reubicar Lote'}
+                ? 'Cancel Relocation'
+                : 'Relocate Lot'}
             </button>
           )}
 
@@ -411,12 +411,12 @@ export const FieldMap: React.FC<FieldMapProps> = ({
             onClick={() => setIsFullscreen((previousState) => !previousState)}
             className="rounded-lg border border-slate-300 bg-slate-800 px-2.5 py-1.5 text-xs font-semibold text-white hover:bg-slate-700"
           >
-            {isFullscreen ? 'Salir Pantalla Completa (Esc)' : 'Pantalla Completa'}
+            {isFullscreen ? 'Exit Fullscreen (Esc)' : 'Fullscreen'}
           </button>
         </div>
       </div>
 
-      {/* Visor Satelital Interactivo Leaflet */}
+      {/* Interactive Leaflet Satellite Viewer */}
       <div className={mapContainerHeightClass}>
         <MapContainer
           center={viewportCenter}
@@ -437,7 +437,7 @@ export const FieldMap: React.FC<FieldMapProps> = ({
             currentCameraCenterRef={currentCameraCenterRef}
           />
 
-          {/* Huella nativa del píxel NASA SMAP (9 km x 9 km) cuando la capa SMAP está activa */}
+          {/* Native NASA SMAP Pixel Footprint (9 km x 9 km) */}
           {showSmapLayer && (
             <Polygon
               positions={smapPixelPolygon}
@@ -492,7 +492,7 @@ export const FieldMap: React.FC<FieldMapProps> = ({
             );
           })}
 
-          {/* Controles geométricos arrastrables sobre el lote seleccionado */}
+          {/* Draggable corner resize and rotation handles for the active parcel */}
           {activeLot &&
             activeLotVertices.map((cornerCoordinate, cornerIndex) => (
               <Marker
@@ -562,19 +562,19 @@ export const FieldMap: React.FC<FieldMapProps> = ({
                   },
                 }}
               >
-                <Tooltip direction="top">Rotar lote ({activeLotRotationDeg}°)</Tooltip>
+                <Tooltip direction="top">Rotate parcel ({activeLotRotationDeg}°)</Tooltip>
               </Marker>
             </>
           )}
         </MapContainer>
 
-        {/* Banner guía activo únicamente cuando el usuario presionó "+ Nuevo Lote" o "Reubicar Lote" */}
+        {/* Placement guide banner shown only when "+ New Lot" or "Relocate Lot" is active */}
         {effectiveInteractionMode !== 'inspect' && (
           <div className="absolute top-2 right-2 left-2 z-[1000] flex flex-wrap items-center justify-between gap-2 rounded-lg border border-emerald-400 bg-slate-900/90 px-3 py-2 text-xs text-white shadow-lg backdrop-blur-xs">
             <span>
               {effectiveInteractionMode === 'place_new_lot'
-                ? 'Hacé clic sobre la parcela en el mapa para ubicar el nuevo lote.'
-                : `Hacé clic en el mapa para mover "${activeLot?.name ?? 'Lote activo'}".`}
+                ? 'Click on the target field in the satellite map to place the new lot.'
+                : `Click on the map to relocate "${activeLot?.name ?? 'Active Lot'}".`}
             </span>
 
             <div className="flex items-center gap-1.5">
@@ -584,7 +584,7 @@ export const FieldMap: React.FC<FieldMapProps> = ({
                   onClick={handlePlaceNewLotAtCenter}
                   className="rounded bg-emerald-600 px-2 py-1 text-[11px] font-semibold text-white hover:bg-emerald-500"
                 >
-                  Ubicar en el centro
+                  Place at Map Center
                 </button>
               )}
               <button
@@ -592,59 +592,59 @@ export const FieldMap: React.FC<FieldMapProps> = ({
                 onClick={() => setInteractionMode('inspect')}
                 className="rounded bg-slate-700 px-2 py-1 text-[11px] font-medium text-slate-200 hover:bg-slate-600"
               >
-                Cancelar (Esc)
+                Cancel (Esc)
               </button>
             </div>
           </div>
         )}
 
-        {/* Leyenda dinámica superpuesta en el mapa */}
-        <div className="pointer-events-none absolute bottom-2 left-2 z-[10] rounded-lg border border-slate-700/70 bg-slate-900/85 px-2.5 py-2 text-[10px] text-white backdrop-blur-xs">
+        {/* Dynamic Overlay Legend */}
+        <div className="pointer-events-none absolute bottom-2 left-2 z-[1000] rounded-lg border border-slate-700/70 bg-slate-900/85 px-2.5 py-2 text-[10px] text-white backdrop-blur-xs">
           {showSmapLayer ? (
             <div className="space-y-1">
-              <div className="font-semibold text-sky-300">Humedad Superficial NASA SMAP</div>
+              <div className="font-semibold text-sky-300">NASA SMAP Soil Moisture</div>
               <div className="flex items-center gap-1.5">
                 <span className="inline-block h-2.5 w-2.5 rounded-xs bg-[#0284c7]" />
-                <span>&ge; 110 mm (Reserva óptima)</span>
+                <span>&ge; 110 mm (Optimal reserve)</span>
               </div>
               <div className="flex items-center gap-1.5">
                 <span className="inline-block h-2.5 w-2.5 rounded-xs bg-[#06b6d4]" />
-                <span>80–109 mm (Reserva moderada)</span>
+                <span>80–109 mm (Moderate reserve)</span>
               </div>
               <div className="flex items-center gap-1.5">
                 <span className="inline-block h-2.5 w-2.5 rounded-xs bg-[#f97316]" />
-                <span>&lt; 80 mm (Déficit hídrico)</span>
+                <span>&lt; 80 mm (Moisture deficit)</span>
               </div>
               <div className="flex items-center gap-1.5 border-t border-slate-700 pt-1 text-sky-200">
                 <span className="inline-block w-2.5 border-t-2 border-dashed border-sky-400" />
-                <span>Grilla nativa SMAP (9×9 km)</span>
+                <span>Native SMAP grid (9×9 km)</span>
               </div>
             </div>
           ) : (
             <div className="space-y-1">
-              <div className="font-semibold text-emerald-300">Aptitud Edáfica Local</div>
+              <div className="font-semibold text-emerald-300">Local Soil Texture</div>
               <div className="flex items-center gap-1.5">
                 <span className="inline-block h-2.5 w-2.5 rounded-xs bg-[#16a34a]" />
-                <span>Franco Profundo</span>
+                <span>Deep Loam</span>
               </div>
               <div className="flex items-center gap-1.5">
                 <span className="inline-block h-2.5 w-2.5 rounded-xs bg-[#6366f1]" />
-                <span>Arcilloso</span>
+                <span>Clay</span>
               </div>
               <div className="flex items-center gap-1.5">
                 <span className="inline-block h-2.5 w-2.5 rounded-xs bg-[#eab308]" />
-                <span>Loma Arenosa</span>
+                <span>Sandy Ridge</span>
               </div>
               <div className="flex items-center gap-1.5">
                 <span className="inline-block h-2.5 w-2.5 rounded-xs bg-[#e11d48]" />
-                <span>Degradado</span>
+                <span>Degraded</span>
               </div>
             </div>
           )}
         </div>
       </div>
 
-      {/* Selector rápido de pestañas por lote */}
+      {/* Quick Lot Selector Tabs */}
       <div className="mt-3 flex flex-wrap gap-1.5">
         {fieldLots.map((lotItem) => {
           const isSelected = lotItem.id === activeLot?.id;
@@ -665,12 +665,12 @@ export const FieldMap: React.FC<FieldMapProps> = ({
         })}
       </div>
 
-      {/* Panel de atributos geométricos, edáficos, químicos y secuencia histórica del lote activo */}
+      {/* Active Lot Geometry, Soil, Lab Chemistry, and Baseline Rotation Editor */}
       {activeLot && (
         <div className="mt-3 space-y-3 rounded-lg bg-slate-50 p-3">
           <div className="flex flex-wrap items-center justify-between gap-2 text-[11px] text-slate-500">
             <span>
-              Editando: <strong className="text-slate-700">{activeLot.name}</strong>
+              Editing: <strong className="text-slate-700">{activeLot.name}</strong>
             </span>
             <div className="flex items-center gap-2">
               <span className="font-mono">
@@ -682,18 +682,18 @@ export const FieldMap: React.FC<FieldMapProps> = ({
                   onClick={() => onDeleteLot(activeLot.id)}
                   className="rounded border border-rose-200 bg-rose-50 px-2 py-0.5 text-[11px] font-medium text-rose-700 hover:bg-rose-100"
                 >
-                  Eliminar lote
+                  Delete Lot
                 </button>
               )}
             </div>
           </div>
 
-          {/* Geometría manual: Superficie multi-unidad + Orientación */}
+          {/* Manual Geometry Controls */}
           <div className="grid grid-cols-1 gap-3 sm:grid-cols-3">
             <div>
-              <label className="block text-xs font-medium text-slate-600">Unidad de Medida</label>
+              <label className="block text-xs font-medium text-slate-600">Area Unit</label>
               <select
-                aria-label="Seleccionar unidad de superficie"
+                aria-label="Select area measurement unit"
                 value={areaUnit}
                 onChange={(changeEvent: React.ChangeEvent<HTMLSelectElement>) =>
                   setAreaUnit(changeEvent.target.value as AreaMeasurementUnit)
@@ -710,7 +710,7 @@ export const FieldMap: React.FC<FieldMapProps> = ({
 
             <div>
               <label className="block text-xs font-medium text-slate-600">
-                Superficie ({areaUnit})
+                Area ({areaUnit})
               </label>
               <input
                 type="number"
@@ -726,7 +726,7 @@ export const FieldMap: React.FC<FieldMapProps> = ({
 
             <div>
               <label className="block text-xs font-medium text-slate-600">
-                Rotación ({activeLotRotationDeg}°)
+                Rotation ({activeLotRotationDeg}°)
               </label>
               <div className="mt-1 flex items-center gap-2">
                 <input
@@ -754,10 +754,10 @@ export const FieldMap: React.FC<FieldMapProps> = ({
             </div>
           </div>
 
-          {/* Atributos agronómicos */}
+          {/* Agronomic Soil & Moisture Attributes */}
           <div className="grid grid-cols-1 gap-3 border-t border-slate-200 pt-2.5 sm:grid-cols-2">
             <div>
-              <label className="block text-xs font-medium text-slate-600">Tipo de Suelo</label>
+              <label className="block text-xs font-medium text-slate-600">Soil Type</label>
               <select
                 value={activeLot.soilType}
                 onChange={(changeEvent: React.ChangeEvent<HTMLSelectElement>) =>
@@ -778,7 +778,7 @@ export const FieldMap: React.FC<FieldMapProps> = ({
 
             <div>
               <label className="block text-xs font-medium text-slate-600">
-                Humedad SMAP (mm)
+                SMAP Soil Moisture (mm)
               </label>
               <input
                 type="number"
@@ -796,19 +796,19 @@ export const FieldMap: React.FC<FieldMapProps> = ({
             </div>
           </div>
 
-          {/* Datos opcionales de laboratorio local (Ground-Truthing) */}
+          {/* Optional Local Soil Lab Data (Ground-Truthing) */}
           <div className="border-t border-slate-200 pt-2.5">
             <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
               <div>
                 <label className="block text-xs font-medium text-slate-600">
-                  Fósforo Bray-1 (ppm · Opcional)
+                  Bray-1 Phosphorus (ppm · Optional)
                 </label>
                 <input
                   type="number"
                   min={1}
                   max={150}
                   step={1}
-                  placeholder="Sin dato satelital"
+                  placeholder="No satellite data"
                   value={activeLot.soilLabData?.phosphorusPpm ?? ''}
                   onChange={(changeEvent: React.ChangeEvent<HTMLInputElement>) => {
                     const rawText = changeEvent.target.value;
@@ -828,14 +828,14 @@ export const FieldMap: React.FC<FieldMapProps> = ({
 
               <div>
                 <label className="block text-xs font-medium text-slate-600">
-                  pH del Suelo (4.0 – 9.5 · Opcional)
+                  Soil pH (4.0 – 9.5 · Optional)
                 </label>
                 <input
                   type="number"
                   min={4.0}
                   max={9.5}
                   step={0.1}
-                  placeholder="Sin dato satelital"
+                  placeholder="No satellite data"
                   value={activeLot.soilLabData?.phLevel ?? ''}
                   onChange={(changeEvent: React.ChangeEvent<HTMLInputElement>) => {
                     const rawText = changeEvent.target.value;
@@ -869,32 +869,33 @@ export const FieldMap: React.FC<FieldMapProps> = ({
               {typeof activeLot.soilLabData?.phosphorusPpm === 'number' &&
               activeLot.soilLabData.phosphorusPpm < 15 ? (
                 <p className="rounded border border-rose-200 bg-rose-50 px-2.5 py-1 text-[11px] font-medium text-rose-800">
-                  Alerta en {activeLot.name}: Fósforo bajo ({activeLot.soilLabData.phosphorusPpm}{' '}
-                  ppm &lt; 15 ppm). Penaliza leguminosas y trigo en el simulador.
+                  Alert in {activeLot.name}: Low Phosphorus ({activeLot.soilLabData.phosphorusPpm}{' '}
+                  ppm &lt; 15 ppm). Penalizes legumes and wheat in simulation.
                 </p>
               ) : typeof activeLot.soilLabData?.phLevel === 'number' &&
                 (activeLot.soilLabData.phLevel < 5.6 || activeLot.soilLabData.phLevel > 7.8) ? (
                 <p className="rounded border border-amber-200 bg-amber-50 px-2.5 py-1 text-[11px] font-medium text-amber-900">
-                  Alerta en {activeLot.name}: pH {activeLot.soilLabData.phLevel} fuera de rango
-                  óptimo (6.0–7.5).
+                  Alert in {activeLot.name}: pH {activeLot.soilLabData.phLevel} outside optimal
+                  range (6.0–7.5).
                 </p>
               ) : typeof activeLot.soilLabData?.phosphorusPpm === 'number' ||
                 typeof activeLot.soilLabData?.phLevel === 'number' ? (
                 <p className="rounded border border-emerald-200 bg-emerald-50 px-2.5 py-1 text-[11px] font-medium text-emerald-800">
-                  Química local calibrada en rango agronómico óptimo para {activeLot.name}.
+                  Local soil chemistry calibrated within optimal agronomic range for{' '}
+                  {activeLot.name}.
                 </p>
               ) : (
                 <p className="text-[11px] text-slate-500">
-                  Sin análisis químico cargado: el satélite no mide nutrientes subsuperficiales.
+                  No soil lab analysis entered: satellites cannot measure subsurface nutrients.
                 </p>
               )}
             </div>
           </div>
 
-          {/* Rotación histórica del lote */}
+          {/* Historical Parcel Crop Sequence */}
           <div className="border-t border-slate-200 pt-2">
             <span className="block text-xs font-medium text-slate-600">
-              Rotación Actual del Lote (Últimas 3 Campañas · Línea Base)
+              Current Parcel Rotation (Last 3 Seasons · Baseline)
             </span>
             <div className="mt-1.5 grid grid-cols-3 gap-2">
               {[0, 1, 2].map((campaignSlotIndex) => (

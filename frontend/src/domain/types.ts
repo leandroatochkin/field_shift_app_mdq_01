@@ -4,7 +4,7 @@
  */
 
 export type SoilType = 'sandy' | 'loam' | 'clay' | 'degraded';
-export type CropFamily = 'grass' | 'legume' | 'broadleaf' | 'cover';
+export type CropFamily = 'grass' | 'legume' | 'broadleaf' | 'cover' | 'cereal' | 'oilseed';
 
 /**
  * @brief Especificación agronómica y ecofisiológica de un cultivo o consorcio de servicio.
@@ -117,4 +117,14 @@ export interface FieldLot {
   coordinates: [number, number];
   rotationDeg?: number;
   soilLabData?: SoilLabAnalysis;
+}
+
+/**
+ * @brief Agro-climatic preset region with geographic center and representative default parcels.
+ */
+export interface AgriculturalRegion {
+  id: string;
+  name: string;
+  coordinates: [number, number];
+  defaultLots: FieldLot[];
 }
