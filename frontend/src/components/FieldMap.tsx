@@ -599,7 +599,7 @@ export const FieldMap: React.FC<FieldMapProps> = ({
         )}
 
         {/* Leyenda dinámica superpuesta en el mapa */}
-        <div className="pointer-events-none absolute bottom-2 left-2 z-[1000] rounded-lg border border-slate-700/70 bg-slate-900/85 px-2.5 py-2 text-[10px] text-white backdrop-blur-xs">
+        <div className="pointer-events-none absolute bottom-2 left-2 z-[10] rounded-lg border border-slate-700/70 bg-slate-900/85 px-2.5 py-2 text-[10px] text-white backdrop-blur-xs">
           {showSmapLayer ? (
             <div className="space-y-1">
               <div className="font-semibold text-sky-300">Humedad Superficial NASA SMAP</div>

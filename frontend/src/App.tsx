@@ -170,6 +170,10 @@ export const App: React.FC = () => {
     );
   };
 
+  const activeRegionName =
+    AGRICULTURAL_REGIONS.find((candidateRegion) => candidateRegion.id === selectedRegionId)?.name ??
+    'Establecimiento Personalizado';
+
   const handleAddLotAtCoordinates = (clickedCoordinates: [number, number]): void => {
     const nextLotNumber = fieldLots.length + 1;
     const createdLot: FieldLot = {
@@ -402,6 +406,9 @@ export const App: React.FC = () => {
             fieldLots={fieldLots}
             isLoading={isFetchingClimate}
             defaultStrategyId={restoredStrategyId}
+            regionName={activeRegionName}
+            climatePerturbation={climatePerturbation}
+            priorities={priorities}
             onSaveSimulation={handleSaveSimulation}
           />
         </div>

@@ -1,6 +1,6 @@
 /**
  * @file DssDashboard.tsx
- * @brief Tablero de soporte a decisiones (DSS) en pestañas con estado de carga, guardado de escenarios y auditoría.
+ * @brief Tablero de soporte a decisiones (DSS) en pestañas con guardado de escenarios y exportación de hoja de ruta.
  */
 
 import React, { useState } from 'react';
@@ -14,8 +14,14 @@ import {
   XAxis,
   YAxis,
 } from 'recharts';
+import {
+  buildAgronomistRoadmapMarkdown,
+  buildRoadmapFilename,
+} from '../domain/agronomistReport';
 import { CROPS } from '../domain/crops';
 import {
+  type ClimateScenarioPerturbation,
+  type FarmerPriorities,
   type FieldLot,
   type StrategyEvaluation,
   type UncertaintyBand,
@@ -29,6 +35,9 @@ export interface DssDashboardProps {
   fieldLots: FieldLot[];
   isLoading?: boolean;
   defaultStrategyId?: string;
+  regionName?: string;
+  climatePerturbation?: ClimateScenarioPerturbation;
+  priorities?: FarmerPriorities;
   onSaveSimulation?: (customTitle: string, chosenStrategyId: string) => Promise<void>;
 }
 
@@ -189,8 +198,8 @@ const DashboardSkeletonLoader: React.FC = () => {
 };
 
 /**
- * @brief Renderiza el tablero DSS con selector persistente de estrategias, guardado y pestañas.
- * @param props Evaluaciones del motor, listado de lotes, estado de carga y callback de guardado.
+ * @brief Renderiza el tablero DSS con guardado de escenarios, exportación de hoja de ruta y pestañas.
+ * @param props Evaluaciones del motor, listado de lotes, estado de carga y callbacks de persistencia.
  * @returns Elemento JSX del tablero de decisión.
  */
 export const DssDashboard: React.FC<DssDashboardProps> = ({
@@ -198,6 +207,9 @@ export const DssDashboard: React.FC<DssDashboardProps> = ({
   fieldLots,
   isLoading = false,
   defaultStrategyId,
+  regionName = 'Establecimiento Agrícola',
+  climatePerturbation = { precipitationDeltaPercent: 0, temperatureDeltaCelsius: 0 },
+  priorities = { waterStability: 0.4, soilHealth: 0.35, economicMargin: 0.25 },
   onSaveSimulation,
 }) => {
   const [selectedStrategyId, setSelectedStrategyId] = useState<string>(
@@ -208,6 +220,7 @@ export const DssDashboard: React.FC<DssDashboardProps> = ({
   const [scenarioTitleInput, setScenarioTitleInput] = useState<string>('');
   const [isSaving, setIsSaving] = useState<boolean>(false);
   const [showSavedConfirmation, setShowSavedConfirmation] = useState<boolean>(false);
+  const [showExportConfirmation, setShowExportConfirmation] = useState<boolean>(false);
 
   if (evaluations.length === 0) {
     return isLoading ? <DashboardSkeletonLoader /> : null;
@@ -235,6 +248,33 @@ export const DssDashboard: React.FC<DssDashboardProps> = ({
     } finally {
       setIsSaving(false);
     }
+  };
+
+  const handleExportAgronomistRoadmap = (): void => {
+    const markdownContent = buildAgronomistRoadmapMarkdown({
+      regionName,
+      fieldLots,
+      activeEvaluation,
+      climatePerturbation,
+      priorities,
+    });
+
+    const markdownBlob = new Blob([markdownContent], {
+      type: 'text/markdown;charset=utf-8',
+    });
+    const downloadObjectUrl = URL.createObjectURL(markdownBlob);
+    const hiddenDownloadLink = document.createElement('a');
+    hiddenDownloadLink.href = downloadObjectUrl;
+    hiddenDownloadLink.download = buildRoadmapFilename(activeEvaluation.strategyName);
+    document.body.appendChild(hiddenDownloadLink);
+    hiddenDownloadLink.click();
+    document.body.removeChild(hiddenDownloadLink);
+    URL.revokeObjectURL(downloadObjectUrl);
+
+    setShowExportConfirmation(true);
+    setTimeout(() => {
+      setShowExportConfirmation(false);
+    }, 2500);
   };
 
   const activeMetricConfig = METRIC_VISUAL_CONFIGS[selectedMetric];
@@ -307,37 +347,58 @@ export const DssDashboard: React.FC<DssDashboardProps> = ({
           isLoading ? 'space-y-4 opacity-65 transition-opacity' : 'space-y-4 transition-opacity'
         }
       >
-        {/* Barra para registrar y guardar la simulación actual en el historial */}
-        {onSaveSimulation && (
-          <div className="flex flex-wrap items-center justify-between gap-2 rounded-xl border border-slate-200 bg-white px-3.5 py-2.5 shadow-xs">
-            <input
-              type="text"
-              aria-label="Nombre del escenario a guardar"
-              placeholder={`Nombre del escenario (ej. ${activeEvaluation.strategyName})...`}
-              value={scenarioTitleInput}
-              onChange={(changeEvent: React.ChangeEvent<HTMLInputElement>) =>
-                setScenarioTitleInput(changeEvent.target.value)
-              }
-              className="min-w-[200px] flex-1 rounded-lg border border-slate-300 bg-slate-50 px-2.5 py-1.5 text-xs text-slate-800 focus:border-emerald-600 focus:bg-white focus:outline-none"
-            />
-            <button
-              type="button"
-              disabled={isSaving || isLoading}
-              onClick={handleSaveCurrentScenario}
-              className={`rounded-lg px-3 py-1.5 text-xs font-semibold text-white shadow-xs transition ${
-                showSavedConfirmation
-                  ? 'bg-emerald-700'
-                  : 'bg-slate-900 hover:bg-slate-800 disabled:opacity-50'
-              }`}
-            >
-              {isSaving
-                ? 'Guardando...'
-                : showSavedConfirmation
-                  ? '✓ Guardada en Historial'
-                  : 'Guardar Simulación'}
-            </button>
-          </div>
-        )}
+        {/* Barra de acciones: guardar escenario en historial y exportar hoja de ruta */}
+        <div className="flex flex-wrap items-center justify-between gap-2 rounded-xl border border-slate-200 bg-white px-3.5 py-2.5 shadow-xs">
+          {onSaveSimulation ? (
+            <>
+              <input
+                type="text"
+                aria-label="Nombre del escenario a guardar"
+                placeholder={`Nombre del escenario (ej. ${activeEvaluation.strategyName})...`}
+                value={scenarioTitleInput}
+                onChange={(changeEvent: React.ChangeEvent<HTMLInputElement>) =>
+                  setScenarioTitleInput(changeEvent.target.value)
+                }
+                className="min-w-[180px] flex-1 rounded-lg border border-slate-300 bg-slate-50 px-2.5 py-1.5 text-xs text-slate-800 focus:border-emerald-600 focus:bg-white focus:outline-none"
+              />
+              <button
+                type="button"
+                disabled={isSaving || isLoading}
+                onClick={handleSaveCurrentScenario}
+                className={`rounded-lg px-3 py-1.5 text-xs font-semibold text-white shadow-xs transition ${
+                  showSavedConfirmation
+                    ? 'bg-emerald-700'
+                    : 'bg-slate-900 hover:bg-slate-800 disabled:opacity-50'
+                }`}
+              >
+                {isSaving
+                  ? 'Guardando...'
+                  : showSavedConfirmation
+                    ? '✓ Guardada'
+                    : 'Guardar Simulación'}
+              </button>
+            </>
+          ) : (
+            <span className="text-xs font-medium text-slate-600">
+              Acciones sobre el plan activo
+            </span>
+          )}
+
+          <button
+            type="button"
+            disabled={isLoading}
+            onClick={handleExportAgronomistRoadmap}
+            className={`rounded-lg border px-3 py-1.5 text-xs font-semibold shadow-xs transition ${
+              showExportConfirmation
+                ? 'border-emerald-600 bg-emerald-50 text-emerald-800'
+                : 'border-emerald-600 bg-white text-emerald-700 hover:bg-emerald-50 disabled:opacity-50'
+            }`}
+          >
+            {showExportConfirmation
+              ? '✓ Hoja de Ruta Descargada'
+              : 'Exportar Hoja de Ruta (.md)'}
+          </button>
+        </div>
 
         {/* Alertas superiores persistentes: escala espacial y química edáfica local */}
         {activeEvaluation.spatialUncertaintyWarning && (
